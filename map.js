@@ -1,10 +1,10 @@
 /**
  * map.js
  * Initializes the Three.js renderer, scene, camera, lighting, terrain, road,
- * crosswalks, sidewalks, background scenery, the Vending Machine (with visible
- * Spite, Water Bottle, Big Nac, Chips, Medkit, Bandaid, and Pregnancy Test props),
- * sidewalk trash cans, dropped used bandaids, the SE corner grave, car mesh,
- * and sky/cloud/rain/lightning visual helpers consumed by script.js.
+ * crosswalks, sidewalks, background scenery, 6 modular houses (each with a unique
+ * roof color, lockable front door, Kitchen with Vending Machine, Bedroom with a
+ * 128-face draped blanket bed, and Bathroom), sidewalk trash cans, dropped
+ * used bandaids, the SE corner grave, car mesh, and sky/weather visual helpers.
  */
 
 const canvas = document.getElementById('game-canvas');
@@ -29,7 +29,6 @@ const PLATFORM_SIZE = 80;
 const HALF_BORDER = 40;
 const CROSSWALK_Z = [-18, 18];
 const CROSSWALK_HALF_DEPTH = 2.2;
-const VENDING_POS = new THREE.Vector3(-5.7, 0.14, -38.5);
 const GRAVE_POS = new THREE.Vector3(35.5, 0, 35.5);
 const TRASH_CANS = [
     new THREE.Vector3(-6.4, 0, -14),
@@ -38,6 +37,9 @@ const TRASH_CANS = [
 ];
 
 const colliders = [];
+const HOUSES = [];
+const VENDING_MACHINES = [];
+const BEDS = [];
 
 // Procedural Canvas Textures
 function createCanvasTex(w, h, repX, repY, drawFn) {
@@ -84,6 +86,21 @@ const walkTex = (rep) => createCanvasTex(128, 128, 1, rep, (ctx) => {
     ctx.fillRect(0, 64, 128, 4);
     ctx.fillRect(0, 0, 5, 128);
     ctx.fillRect(123, 0, 5, 128);
+});
+
+const woodFloorTex = createCanvasTex(128, 128, 4, 4, (ctx) => {
+    ctx.fillStyle = '#854d0e';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#713f12';
+    for (let y = 0; y < 128; y += 16) ctx.fillRect(0, y, 128, 2);
+});
+
+const tileFloorTex = createCanvasTex(128, 128, 4, 4, (ctx) => {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillRect(64, 64, 64, 64);
 });
 
 // Base Platform & Outer Land
@@ -184,56 +201,38 @@ scene.add(platform, borderLines, outerLand);
     scene.add(hMesh, tMesh, lMesh);
 })();
 
-// Vending Machine on West Sidewalk (Facing East toward Road)
-(function buildVendingMachine() {
+// Helper: Build a Complete Vending Machine Group (Used inside every Kitchen!)
+function createVendingMachineGroup() {
     const vm = new THREE.Group();
-    vm.position.copy(VENDING_POS);
-    vm.rotation.y = 0;
-
     const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.35 });
     const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
     const shelfMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
 
-    // Back, Sides, Top & Base
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.25, 0.12), cabinetMat);
     backWall.position.set(0, 1.125, -0.44);
-    backWall.castShadow = true;
-
     const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.25, 1.0), cabinetMat);
     leftWall.position.set(-0.59, 1.125, 0);
-    leftWall.castShadow = true;
-
     const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.25, 1.0), cabinetMat);
     rightWall.position.set(0.59, 1.125, 0);
-    rightWall.castShadow = true;
-
     const topCap = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.16, 1.0), cabinetMat);
     topCap.position.set(0, 2.17, 0);
-    topCap.castShadow = true;
-
     const bottomBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 1.0), darkTrimMat);
     bottomBase.position.set(0, 0.275, 0);
-    bottomBase.castShadow = true;
 
-    // Dispenser Flap & Keypad Panel
     const dispenseSlot = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 0.05), new THREE.MeshBasicMaterial({ color: 0x020617 }));
     dispenseSlot.position.set(-0.12, 0.32, 0.49);
-
     const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.06), darkTrimMat);
     keypad.position.set(0.45, 1.25, 0.48);
-
     const cardReader = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.08), new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, emissiveIntensity: 0.5 }));
     cardReader.position.set(0.45, 1.62, 0.48);
 
-    // 4 Display Shelves
-    const shelfYs = [1.82, 1.48, 1.14, 0.80];
-    shelfYs.forEach(sy => {
+    [1.82, 1.48, 1.14, 0.80].forEach(sy => {
         const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.03, 0.72), shelfMat);
         shelf.position.set(-0.12, sy, -0.02);
         vm.add(shelf);
     });
 
-    // Shelf 1: Green Bottles of "Spite" & Water Bottles
+    // Shelf 1: Spite & Water Bottles
     const spiteMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25 });
     const spiteCapMat = new THREE.MeshStandardMaterial({ color: 0xfacc15 });
     for (let i = 0; i < 3; i++) {
@@ -256,7 +255,7 @@ scene.add(platform, borderLines, outerLand);
         vm.add(bottle, cap);
     }
 
-    // Shelf 2: Big Nac Burgers & Chips Bags
+    // Shelf 2: Big Nacs & Chips
     const bunMat = new THREE.MeshStandardMaterial({ color: 0xd97706 });
     const pattyMat = new THREE.MeshStandardMaterial({ color: 0x451a03 });
     for (let i = 0; i < 2; i++) {
@@ -278,7 +277,7 @@ scene.add(platform, borderLines, outerLand);
         vm.add(bag);
     }
 
-    // Shelf 3: Medkits & Bandaid Packs
+    // Shelf 3: Medkits & Bandaids
     const mkBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.2), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
     mkBox.position.set(-0.34, 1.25, 0.12);
     const mkCrossH = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.21), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
@@ -301,27 +300,281 @@ scene.add(platform, borderLines, outerLand);
         vm.add(ptBox);
     }
 
-    // Glass Front Window & Interior Glow
     const glassPane = new THREE.Mesh(
         new THREE.PlaneGeometry(0.86, 1.52),
         new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.22, roughness: 0.1 })
     );
     glassPane.position.set(-0.12, 1.32, 0.45);
 
-    const vmLight = new THREE.PointLight(0xe0f2fe, 0.85, 4.5);
-    vmLight.position.set(-0.12, 1.65, 0.25);
+    vm.add(backWall, leftWall, rightWall, topCap, bottomBase, dispenseSlot, keypad, cardReader, glassPane);
+    return vm;
+}
 
-    vm.add(backWall, leftWall, rightWall, topCap, bottomBase, dispenseSlot, keypad, cardReader, glassPane, vmLight);
-    scene.add(vm);
+// Helper: Create a Draped Blanket Geometry with 128 Triangle Faces (8x8 grid * 2)
+function createBlanket128FacesGeometry() {
+    const geo = new THREE.PlaneGeometry(1.42, 1.55, 8, 8);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vz = pos.getZ(i);
+        // Drape edges down over mattress sides and add subtle fabric folds
+        const edgeX = Math.max(0, Math.abs(vx) - 0.56) / 0.15;
+        const edgeZ = Math.max(0, vz - 0.62) / 0.16;
+        const dropY = -(edgeX * edgeX * 0.16 + edgeZ * edgeZ * 0.14);
+        const rippleY = Math.sin(vx * 7.5) * 0.012 + Math.cos(vz * 6.0) * 0.01;
+        pos.setY(i, dropY + rippleY);
+    }
+    geo.computeVertexNormals();
+    return geo;
+}
 
-    colliders.push({
-    minX: VENDING_POS.x - 0.72,
-    maxX: VENDING_POS.x + 0.72,
-    minZ: VENDING_POS.z - 0.65,
-    maxZ: VENDING_POS.z + 0.65,
-    maxY: 2.35
-});
+// Build 6 Modular Houses (3 West of Road, 3 East of Road) with 3 Rooms Each:
+// Room 1: Kitchen (Front, includes Vending Machine + Counter)
+// Room 2: Bedroom (Back-North, includes Bed with 128-Face Blanket)
+// Room 3: Bathroom (Back-South, includes Toilet, Sink & Shower)
+(function buildSixModularHouses() {
+    const HOUSE_CONFIGS = [
+        { id: 0, name: 'Crimson House #1', x: -16.5, z: -24, rotY: Math.PI / 2, roofColor: 0xdc2626, blanketColor: 0xef4444 },
+        { id: 1, name: 'Sapphire House #2', x: -16.5, z: 0, rotY: Math.PI / 2, roofColor: 0x2563eb, blanketColor: 0x3b82f6 },
+        { id: 2, name: 'Emerald House #3', x: -16.5, z: 24, rotY: Math.PI / 2, roofColor: 0x16a34a, blanketColor: 0x22c55e },
+        { id: 3, name: 'Amber House #4', x: 16.5, z: -24, rotY: -Math.PI / 2, roofColor: 0xd97706, blanketColor: 0xf59e0b },
+        { id: 4, name: 'Violet House #5', x: 16.5, z: 0, rotY: -Math.PI / 2, roofColor: 0x7c3aed, blanketColor: 0x8b5cf6 },
+        { id: 5, name: 'Slate House #6', x: 16.5, z: 24, rotY: -Math.PI / 2, roofColor: 0x334155, blanketColor: 0x64748b }
+    ];
+
+    const extWallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.78 });
+    const intWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+    const doorWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.55 });
+    const knobMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7, roughness: 0.25 });
+    const porcelainMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+    const counterMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
+    const blanketGeo128 = createBlanket128FacesGeometry();
+
+    // Helper: transforms local house coordinates (lx, lz) into world coordinates & pushes an AABB collider
+    function addHouseBox(houseGroup, cfg, lx, ly, lz, w, h, d, mat, solid = true) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(lx, ly, lz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        houseGroup.add(mesh);
+
+        if (solid) {
+            // Since rotY is either +PI/2 or -PI/2, local X maps to world Z and local Z maps to world X
+            const sin = Math.round(Math.sin(cfg.rotY)); // +1 for West houses, -1 for East houses
+            const wx = cfg.x + lz * sin;
+            const wz = cfg.z - lx * sin;
+            const ww = d;
+            const wd = w;
+            colliders.push({
+                minX: wx - ww / 2,
+                maxX: wx + ww / 2,
+                minZ: wz - wd / 2,
+                maxZ: wz + wd / 2,
+                maxY: ly + h / 2
+            });
+        }
+        return mesh;
+    }
+
+    function localToWorld(cfg, lx, lz) {
+        const sin = Math.round(Math.sin(cfg.rotY));
+        return new THREE.Vector3(cfg.x + lz * sin, 0.16, cfg.z - lx * sin);
+    }
+
+    HOUSE_CONFIGS.forEach(cfg => {
+        const house = new THREE.Group();
+        house.position.set(cfg.x, 0, cfg.z);
+        house.rotation.y = cfg.rotY;
+
+        // Foundation & Room Floors (House footprint: local X [-5..5] = 10 wide, local Z [-5..5] = 10 deep)
+        // Front (+Z local) = Kitchen (z: 0 to +5, x: -5 to +5)
+        // Back-Left (-X, -Z local) = Bedroom (x: -5 to 0, z: -5 to 0)
+        // Back-Right (+X, -Z local) = Bathroom (x: 0 to +5, z: -5 to 0)
+        const foundation = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.16, 10.4), trimMat);
+        foundation.position.set(0, 0.08, 0);
+        foundation.receiveShadow = true;
+        house.add(foundation);
+
+        const kitchenFloor = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 4.9), new THREE.MeshStandardMaterial({ map: tileFloorTex, roughness: 0.6 }));
+        kitchenFloor.rotation.x = -Math.PI / 2;
+        kitchenFloor.position.set(0, 0.165, 2.45);
+        kitchenFloor.receiveShadow = true;
+
+        const bedroomFloor = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 4.9), new THREE.MeshStandardMaterial({ map: woodFloorTex, roughness: 0.75 }));
+        bedroomFloor.rotation.x = -Math.PI / 2;
+        bedroomFloor.position.set(-2.45, 0.165, -2.45);
+        bedroomFloor.receiveShadow = true;
+
+        const bathFloor = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 4.9), new THREE.MeshStandardMaterial({ map: tileFloorTex, color: 0xcbd5e1, roughness: 0.5 }));
+        bathFloor.rotation.x = -Math.PI / 2;
+        bathFloor.position.set(2.45, 0.165, -2.45);
+        bathFloor.receiveShadow = true;
+        house.add(kitchenFloor, bedroomFloor, bathFloor);
+
+        // Exterior Walls (Height 3.4, Thickness 0.25)
+        // Back Wall (z = -4.875)
+        addHouseBox(house, cfg, 0, 1.85, -4.875, 10.0, 3.4, 0.25, extWallMat);
+        // Left & Right Side Walls (x = -4.875 and x = +4.875)
+        addHouseBox(house, cfg, -4.875, 1.85, 0, 0.25, 3.4, 10.0, extWallMat);
+        addHouseBox(house, cfg, 4.875, 1.85, 0, 0.25, 3.4, 10.0, extWallMat);
+        // Front Wall with Centered Doorway (gap x: -0.75 to +0.75, height 2.4)
+        addHouseBox(house, cfg, -2.875, 1.85, 4.875, 4.25, 3.4, 0.25, extWallMat);
+        addHouseBox(house, cfg, 2.875, 1.85, 4.875, 4.25, 3.4, 0.25, extWallMat);
+        addHouseBox(house, cfg, 0, 3.05, 4.875, 1.5, 1.0, 0.25, extWallMat);
+
+        // Interior Partition Walls separating Kitchen (z > 0), Bedroom (x < 0, z < 0), Bathroom (x > 0, z < 0)
+        // Divider wall between Bedroom & Bathroom (x = 0, z: -4.75 to 0)
+        addHouseBox(house, cfg, 0, 1.85, -2.375, 0.2, 3.4, 4.75, intWallMat);
+        // Wall between Kitchen & Bedroom with doorway gap at x: [-3.1 to -1.7]
+        addHouseBox(house, cfg, -4.0, 1.85, 0, 1.75, 3.4, 0.2, intWallMat);
+        addHouseBox(house, cfg, -0.85, 1.85, 0, 1.7, 3.4, 0.2, intWallMat);
+        addHouseBox(house, cfg, -2.4, 3.05, 0, 1.4, 1.0, 0.2, intWallMat);
+        // Wall between Kitchen & Bathroom with doorway gap at x: [+1.7 to +3.1]
+        addHouseBox(house, cfg, 0.85, 1.85, 0, 1.7, 3.4, 0.2, intWallMat);
+        addHouseBox(house, cfg, 4.0, 1.85, 0, 1.75, 3.4, 0.2, intWallMat);
+        addHouseBox(house, cfg, 2.4, 3.05, 0, 1.4, 1.0, 0.2, intWallMat);
+
+        // Ceiling & Pitched Roof (Unique color per house!)
+        const ceiling = new THREE.Mesh(new THREE.BoxGeometry(10.1, 0.18, 10.1), intWallMat);
+        ceiling.position.set(0, 3.6, 0);
+        house.add(ceiling);
+
+        const roofMat = new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.65 });
+        const roofGeo = new THREE.ConeGeometry(7.7, 2.4, 4);
+        roofGeo.rotateY(Math.PI / 4);
+        const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+        roofMesh.position.set(0, 4.88, 0);
+        roofMesh.castShadow = true;
+        house.add(roofMesh);
+
+        // Front Entry Door (Hinged at local x = -0.72, z = 4.875)
+        const doorPivot = new THREE.Group();
+        doorPivot.position.set(-0.72, 0.16, 4.875);
+        const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.42, 2.35, 0.1), doorWoodMat);
+        doorLeaf.position.set(0.71, 1.175, 0);
+        doorLeaf.castShadow = true;
+        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 10), knobMat);
+        knob.position.set(1.26, 1.1, 0.08);
+        const knobBack = knob.clone();
+        knobBack.position.z = -0.08;
+        doorPivot.add(doorLeaf, knob, knobBack);
+        house.add(doorPivot);
+
+        // Door collider (enabled while door is closed!)
+        const sin = Math.round(Math.sin(cfg.rotY));
+        const doorWorldPos = localToWorld(cfg, 0, 4.875);
+        const doorCollider = {
+            minX: doorWorldPos.x - (sin !== 0 ? 0.18 : 0.75),
+            maxX: doorWorldPos.x + (sin !== 0 ? 0.18 : 0.75),
+            minZ: doorWorldPos.z - (sin !== 0 ? 0.75 : 0.18),
+            maxZ: doorWorldPos.z + (sin !== 0 ? 0.75 : 0.18),
+            maxY: 2.55
+        };
+        colliders.push(doorCollider);
+
+        // Interior Warm PointLight
+        const houseLight = new THREE.PointLight(0xfef3c7, 0.9, 13);
+        houseLight.position.set(0, 3.1, 1.2);
+        house.add(houseLight);
+
+        // --- ROOM 1: KITCHEN (Front Room) ---
+        // Kitchen Counter & Sink along right front wall (local x = 3.6, z = 2.4)
+        addHouseBox(house, cfg, 4.2, 0.6, 2.4, 0.9, 0.88, 2.6, counterMat);
+        const stoveTop = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.05, 0.85), trimMat);
+        stoveTop.position.set(4.2, 1.06, 1.7);
+        house.add(stoveTop);
+
+        // Vending Machine inside Kitchen (local x = -3.8, z = 2.4, facing +X into room)
+        const vmGroup = createVendingMachineGroup();
+        vmGroup.position.set(-3.95, 0.16, 2.4);
+        vmGroup.rotation.y = Math.PI / 2;
+        house.add(vmGroup);
+        addHouseBox(house, cfg, -3.95, 1.25, 2.4, 1.0, 2.25, 1.3, trimMat, true);
+        // Hide dummy collider box visually so the detailed vending machine renders cleanly
+        house.children[house.children.length - 1].visible = false;
+
+        const vmWorldPos = localToWorld(cfg, -3.95, 2.4);
+        VENDING_MACHINES.push({ houseId: cfg.id, pos: vmWorldPos });
+
+        // --- ROOM 2: BEDROOM (Back-Left: x [-5..0], z [-5..0]) ---
+        // Bed Frame, Mattress, Pillow & 128-Face Blanket (local x = -3.4, z = -3.5)
+        addHouseBox(house, cfg, -3.4, 0.34, -3.5, 1.5, 0.36, 2.2, doorWoodMat);
+        const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.22, 2.08), porcelainMat);
+        mattress.position.set(-3.4, 0.62, -3.5);
+        const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.14, 0.42), porcelainMat);
+        pillow.position.set(-3.4, 0.78, -4.22);
+
+        const blanketMat = new THREE.MeshStandardMaterial({ color: cfg.blanketColor, roughness: 0.82, side: THREE.DoubleSide });
+        const blanketMesh = new THREE.Mesh(blanketGeo128, blanketMat);
+        blanketMesh.position.set(-3.4, 0.745, -3.22);
+        blanketMesh.castShadow = true;
+        house.add(mattress, pillow, blanketMesh);
+
+        const bedWorldPos = localToWorld(cfg, -3.4, -3.5);
+        BEDS.push({ houseId: cfg.id, pos: bedWorldPos });
+
+        // --- ROOM 3: BATHROOM (Back-Right: x [0..5], z [-5..0]) ---
+        // Toilet (local x = 1.1, z = -4.2)
+        addHouseBox(house, cfg, 1.1, 0.38, -4.2, 0.48, 0.44, 0.62, porcelainMat);
+        const toiletTank = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 0.22), porcelainMat);
+        toiletTank.position.set(1.1, 0.78, -4.42);
+        // Bathroom Sink Vanity (local x = 2.5, z = -4.35)
+        addHouseBox(house, cfg, 2.5, 0.56, -4.35, 0.85, 0.8, 0.55, porcelainMat);
+        // Shower Stall Base & Glass Partition (local x = 4.0, z = -3.9)
+        addHouseBox(house, cfg, 4.0, 0.22, -3.9, 1.3, 0.12, 1.3, porcelainMat);
+        const showerGlass = new THREE.Mesh(
+            new THREE.BoxGeometry(0.05, 2.1, 1.3),
+            new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.35, roughness: 0.1 })
+        );
+        showerGlass.position.set(3.35, 1.25, -3.9);
+        house.add(toiletTank, showerGlass);
+
+        scene.add(house);
+
+        // Register House Metadata for Renting, Door Animation & Indoor Shelter Checks
+        const minX = cfg.x - 5.0;
+        const maxX = cfg.x + 5.0;
+        const minZ = cfg.z - 5.0;
+        const maxZ = cfg.z + 5.0;
+        HOUSES.push({
+            id: cfg.id,
+            name: cfg.name,
+            center: new THREE.Vector3(cfg.x, 0, cfg.z),
+            doorPos: doorWorldPos,
+            doorPivot,
+            doorCollider,
+            isOpen: false,
+            rented: false,
+            rentExpiresDay: 0,
+            bounds: { minX, maxX, minZ, maxZ }
+        });
+    });
 })();
+
+// Toggle a House Door Open/Closed and Update Its Collision Box
+function setHouseDoorOpen(house, open) {
+    house.isOpen = open;
+    house.doorPivot.rotation.y = open ? -Math.PI * 0.48 : 0;
+    const idx = colliders.indexOf(house.doorCollider);
+    if (open && idx !== -1) {
+        colliders.splice(idx, 1);
+    } else if (!open && idx === -1) {
+        colliders.push(house.doorCollider);
+    }
+}
+
+// Check if a World (x, z) Point Is Inside Any of the 6 Houses (Safe from Lightning!)
+function isPositionIndoors(x, z) {
+    for (let i = 0; i < HOUSES.length; i++) {
+        const b = HOUSES[i].bounds;
+        if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) {
+            return HOUSES[i];
+        }
+    }
+    return null;
+}
 
 // 3 Sidewalk Trash Cans & Dropped Used Bandaids
 const usedBandaids = [];
