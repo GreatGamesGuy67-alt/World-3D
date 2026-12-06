@@ -1,11 +1,11 @@
-const _gravePos = typeof GRAVE_POS !== 'undefined' ? GRAVE_POS : new THREE.Vector3(35.5, 0, 35.5);
-const _trashCans = typeof TRASH_CANS !== 'undefined' ? TRASH_CANS : [];
-const _halfBorder = typeof HALF_BORDER !== 'undefined' ? HALF_BORDER : 40;
-const _crosswalkZ = typeof CROSSWALK_Z !== 'undefined' ? CROSSWALK_Z : [-18, 18];
-const _crosswalkHalfDepth = typeof CROSSWALK_HALF_DEPTH !== 'undefined' ? CROSSWALK_HALF_DEPTH : 2.2;
-const _houses = typeof HOUSES !== 'undefined' ? HOUSES : [];
-const _vendingMachines = typeof VENDING_MACHINES !== 'undefined' ? VENDING_MACHINES : [];
-const _beds = typeof BEDS !== 'undefined' ? BEDS : [];
+const getGravePos = () => (typeof GRAVE_POS !== 'undefined' ? GRAVE_POS : new THREE.Vector3(35.5, 0, 35.5));
+const getTrashCans = () => (typeof TRASH_CANS !== 'undefined' ? TRASH_CANS : []);
+const getHalfBorder = () => (typeof HALF_BORDER !== 'undefined' ? HALF_BORDER : 40);
+const getCrosswalkZ = () => (typeof CROSSWALK_Z !== 'undefined' ? CROSSWALK_Z : [-18, 18]);
+const getCrosswalkHalfDepth = () => (typeof CROSSWALK_HALF_DEPTH !== 'undefined' ? CROSSWALK_HALF_DEPTH : 2.2);
+const getHouses = () => (typeof HOUSES !== 'undefined' ? HOUSES : []);
+const getVendingMachines = () => (typeof VENDING_MACHINES !== 'undefined' ? VENDING_MACHINES : []);
+const getBeds = () => (typeof BEDS !== 'undefined' ? BEDS : []);
 
 const RANDOM_NAMES = ["Timmy", "John", "Gram", "Jaquavious Thomson", "Bartholomew", "Quandale", "Karen", "Becky", "Jessica", "Ashley", "Bubba", "Skibidi Bob"];
 let playerName = "Timmy";
@@ -26,7 +26,8 @@ const rig = {
 
 function setLayerRec(o, l) { o.layers.set(l); o.children.forEach(c => setLayerRec(c, l)); }
 
-(function buildRig() {
+function buildRig() {
+    if (rig.shirtMat) return;
     const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
     rig.shirtMat = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
     rig.jacketMat = new THREE.MeshStandardMaterial({ color: 0x0369a1 });
@@ -255,11 +256,12 @@ function setLayerRec(o, l) { o.layers.set(l); o.children.forEach(c => setLayerRe
     rig.root.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
     setLayerRec(rig.headGroup, 1);
     rig.headGroup.visible = false;
-})();
+}
 
 function applyGenderAppearance(gender) {
     playerGender = gender;
     const isFemale = gender === 'Female';
+    if (!rig.shirtMat) return;
     rig.hairBack.visible = isFemale;
     rig.lashes.visible = isFemale;
     rig.chestGroup.visible = isFemale;
@@ -272,7 +274,7 @@ function applyGenderAppearance(gender) {
 const bandaidApplyAnim = { active: false, timer: 0, duration: 0.75 };
 const sleepAnim = { active: false, timer: 0, duration: 3.0, mode: 'sleep', applied: false };
 
-function startSleepCutscene(mode) {
+window.startSleepCutscene = function(mode) {
     sleepAnim.active = true;
     sleepAnim.timer = 0;
     sleepAnim.mode = mode;
@@ -280,7 +282,7 @@ function startSleepCutscene(mode) {
     closeBedModal();
     closeVendingModal();
     if (phoneOpen) togglePhone(false);
-}
+};
 
 function updateSleepAnimation(dt) {
     if (!sleepAnim.active) return;
@@ -359,6 +361,7 @@ function updateLightningAnimation(dt) {
     lightningAnim.timer += dt;
     const t = lightningAnim.timer;
     const p = player.position;
+    const maxBound = getHalfBorder() - 0.6;
     lightningAnim.camPos.set(p.x + 4.4, 2.75, p.z + 4.6);
     lightningAnim.camLook.set(p.x, 1.0, p.z);
     camera.position.lerp(lightningAnim.camPos, Math.min(1, 10 * dt));
@@ -366,8 +369,8 @@ function updateLightningAnimation(dt) {
 
     if (t > 0.35 && t < 1.15) {
         const f = (t - 0.35) / 0.8;
-        p.x = THREE.MathUtils.clamp(lightningAnim.startX + lightningAnim.knockX * f, -MAX_BOUND, MAX_BOUND);
-        p.z = THREE.MathUtils.clamp(lightningAnim.startZ + lightningAnim.knockZ * f, -MAX_BOUND, MAX_BOUND);
+        p.x = THREE.MathUtils.clamp(lightningAnim.startX + lightningAnim.knockX * f, -maxBound, maxBound);
+        p.z = THREE.MathUtils.clamp(lightningAnim.startZ + lightningAnim.knockZ * f, -maxBound, maxBound);
         resolveWorldCollisions();
     }
     if (t >= lightningAnim.duration) {
@@ -634,7 +637,7 @@ function updateWeatherEffects(dt) {
     }
 
     if (lightningFlashIntensity > 0) lightningFlashIntensity = Math.max(0, lightningFlashIntensity - dt * 3.8);
-    if (typeof updateLightningVisualIntensity === 'function') updateLightningVisualIntensity(lightningFlashIntensity);
+    if (typeof updateLightningVisualIntensity === 'function') updateLightningVisualIntensity(lightningFlashIntensity, dt);
 }
 
 const TOTAL_CYCLE = 1200;
@@ -1060,7 +1063,8 @@ function advanceDay() {
     if (typeof setRainVisible === 'function') setRainVisible(currentWeather !== 'Clear');
 
     if (currentDayNumber > 1 && (currentDayNumber - 1) % 7 === 0) {
-        _houses.forEach(h => {
+        const houses = getHouses();
+        houses.forEach(h => {
             if (h.rented) {
                 if (player.balance >= 5.00) {
                     addWalletTransaction(-5.00, `Weekly Rent: ${h.name}`);
@@ -1123,13 +1127,19 @@ function updateDayNightCycle(dt) {
 }
 
 const flashLight = new THREE.SpotLight(0xfff9db, 0, 55, Math.PI / 5.5, 0.35, 1.1);
-camera.add(flashLight);
-flashLight.position.set(0.25, -0.2, -0.2);
 const flashTarget = new THREE.Object3D();
-flashTarget.position.set(0, 0, -10);
-camera.add(flashTarget);
-flashLight.target = flashTarget;
-scene.add(camera);
+let cameraRigInitialized = false;
+
+function initCameraRig() {
+    if (cameraRigInitialized || typeof camera === 'undefined' || typeof scene === 'undefined') return;
+    cameraRigInitialized = true;
+    camera.add(flashLight);
+    flashLight.position.set(0.25, -0.2, -0.2);
+    flashTarget.position.set(0, 0, -10);
+    camera.add(flashTarget);
+    flashLight.target = flashTarget;
+    scene.add(camera);
+}
 
 function selectHotbarSlot(i) {
     if (i < 0 || i >= HOTBAR_SIZE) return;
@@ -1217,15 +1227,17 @@ function triggerPlayerDeath(cause = null) {
 const rebirthAnim = { active: false, timer: 0, duration: 2.3, burstSpawned: false, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
 
 window.rebirthPlayer = function() {
+    const gravePos = getGravePos();
     Object.assign(player, {
         health: 100, stamina: 100, hunger: 100, thirst: 100, staminaRegenDelay: 0,
         bleeding: false, bleedRemaining: 0, bleedTotal: 45.0, bleedCause: null,
         kidneyRemoved: false, isDead: false, activeBandaidTimer: 0, damageFlash: 0, isCrouching: false, didSus: false
     });
-    player.position.set(_gravePos.x, 1.66, _gravePos.z + 0.15);
+    player.position.set(gravePos.x, 1.66, gravePos.z + 0.15);
     player.yaw = Math.PI; player.pitch = 0; player.velocity.set(0, 0, 0);
 
-    _houses.forEach(h => { h.rented = false; if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(h, false); });
+    const houses = getHouses();
+    houses.forEach(h => { h.rented = false; if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(h, false); });
     initDefaultInventory();
     selectHotbarSlot(0);
     closeVendingModal(); closeBedModal();
@@ -1239,17 +1251,18 @@ window.rebirthPlayer = function() {
 
 function updateRebirthAnimation(dt) {
     if (!rebirthAnim.active) return;
+    const gravePos = getGravePos();
     rebirthAnim.timer += dt;
     const t = rebirthAnim.timer, openF = Math.max(0, 1 - t / 0.65);
     if (dom.eyelidTop && dom.eyelidBottom) dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${openF * 50}vh`;
-    rebirthAnim.camPos.set(_gravePos.x - 3.6, 2.35, _gravePos.z + 3.8);
-    rebirthAnim.camLook.set(_gravePos.x, 0.95, _gravePos.z - 0.1);
+    rebirthAnim.camPos.set(gravePos.x - 3.6, 2.35, gravePos.z + 3.8);
+    rebirthAnim.camLook.set(gravePos.x, 0.95, gravePos.z - 0.1);
     camera.position.lerp(rebirthAnim.camPos, Math.min(1, 10 * dt));
     camera.lookAt(rebirthAnim.camLook);
 
     if (t >= 1.35) {
         if (!rebirthAnim.burstSpawned) { rebirthAnim.burstSpawned = true; if (typeof spawnDirtBurst === 'function') spawnDirtBurst(); }
-        player.position.z = THREE.MathUtils.lerp(_gravePos.z + 0.15, _gravePos.z + 1.55, Math.min(1, (t - 1.35) / 0.95));
+        player.position.z = THREE.MathUtils.lerp(gravePos.z + 0.15, gravePos.z + 1.55, Math.min(1, (t - 1.35) / 0.95));
     }
     if (t >= rebirthAnim.duration) {
         rebirthAnim.active = false;
@@ -1259,7 +1272,7 @@ function updateRebirthAnimation(dt) {
 }
 
 const carEvent = { active: false, phase: 'none', progress: 22, carZ: -45, laneX: 0, dodgeSide: 1, dodgeStartX: 0, dodgeTargetX: 6, animTimer: 0, cooldown: 0, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
-const isOnCrosswalk = (z) => _crosswalkZ.some(cz => Math.abs(z - cz) <= _crosswalkHalfDepth);
+const isOnCrosswalk = (z) => getCrosswalkZ().some(cz => Math.abs(z - cz) <= getCrosswalkHalfDepth());
 
 function triggerCarEvent() {
     Object.assign(carEvent, {
@@ -1419,27 +1432,33 @@ function usePregnancyTest() {
 }
 
 function getNearbyHouseDoor() {
-    for (let i = 0; i < _houses.length; i++) {
-        if (Math.hypot(player.position.x - _houses[i].doorPos.x, player.position.z - _houses[i].doorPos.z) < 2.2) return _houses[i];
+    const houses = getHouses();
+    for (let i = 0; i < houses.length; i++) {
+        if (Math.hypot(player.position.x - houses[i].doorPos.x, player.position.z - houses[i].doorPos.z) < 2.2) return houses[i];
     }
     return null;
 }
 
 function getNearbyVendingMachine() {
-    for (let i = 0; i < _vendingMachines.length; i++) {
-        if (Math.hypot(player.position.x - _vendingMachines[i].pos.x, player.position.z - _vendingMachines[i].pos.z) < 2.2) return _vendingMachines[i];
+    const vms = getVendingMachines();
+    for (let i = 0; i < vms.length; i++) {
+        if (Math.hypot(player.position.x - vms[i].pos.x, player.position.z - vms[i].pos.z) < 2.2) return vms[i];
     }
     return null;
 }
 
 function getNearbyBed() {
-    for (let i = 0; i < _beds.length; i++) {
-        if (Math.hypot(player.position.x - _beds[i].pos.x, player.position.z - _beds[i].pos.z) < 2.2) return _beds[i];
+    const beds = getBeds();
+    for (let i = 0; i < beds.length; i++) {
+        if (Math.hypot(player.position.x - beds[i].pos.x, player.position.z - beds[i].pos.z) < 2.2) return beds[i];
     }
     return null;
 }
 
 function updateVitalsAndProps(dt) {
+    const gravePos = getGravePos();
+    const trashCans = getTrashCans();
+
     if (gameStarted && !player.isDead && !rebirthAnim.active && !sleepAnim.active) {
         player.hunger = Math.max(0, player.hunger - 0.12 * dt);
         player.thirst = Math.max(0, player.thirst - 0.18 * dt);
@@ -1470,7 +1489,7 @@ function updateVitalsAndProps(dt) {
             prompt = 'Press [E] to Use Kitchen Vending Machine';
         } else if (nearBed) {
             prompt = 'Press [E] to Use Bed';
-        } else if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
+        } else if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - gravePos.x, player.position.z - gravePos.z) < 2.6) {
             prompt = 'Press [E] to End Yourself Early';
         } else if (typeof usedBandaids !== 'undefined') {
             for (let i = 0; i < usedBandaids.length; i++) {
@@ -1479,10 +1498,10 @@ function updateVitalsAndProps(dt) {
                 }
             }
         }
-        if (!prompt && _trashCans.length > 0) {
+        if (!prompt && trashCans.length > 0) {
             const trashCount = getTotalItemCount('trash');
-            for (let i = 0; i < _trashCans.length; i++) {
-                if (Math.hypot(player.position.x - _trashCans[i].x, player.position.z - _trashCans[i].z) < 2.1) {
+            for (let i = 0; i < trashCans.length; i++) {
+                if (Math.hypot(player.position.x - trashCans[i].x, player.position.z - trashCans[i].z) < 2.1) {
                     if (trashCount > 0) prompt = `Press [E] to Throw Away Used Bandaids (${trashCount}) (+$${(trashCount * 0.25).toFixed(2)})`;
                     else if (!player.kidneyRemoved && isHoldingNothing()) prompt = 'Press [E] to Throw Away Your Own Kidney (Uncurable)';
                     break;
@@ -1536,6 +1555,9 @@ function handleInteract() {
     if (vendingOpen) { closeVendingModal(); return; }
     if (bedModalOpen) { closeBedModal(); return; }
 
+    const gravePos = getGravePos();
+    const trashCans = getTrashCans();
+
     const doorHouse = getNearbyHouseDoor();
     if (doorHouse) {
         if (!doorHouse.rented) {
@@ -1557,7 +1579,7 @@ function handleInteract() {
     if (getNearbyVendingMachine()) { openVendingModal(); return; }
     if (getNearbyBed()) { openBedModal(); return; }
 
-    if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
+    if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - gravePos.x, player.position.z - gravePos.z) < 2.6) {
         triggerPlayerDeath('depression'); return;
     }
 
@@ -1571,8 +1593,8 @@ function handleInteract() {
         }
     }
 
-    for (let i = 0; i < _trashCans.length; i++) {
-        if (Math.hypot(player.position.x - _trashCans[i].x, player.position.z - _trashCans[i].z) < 2.1) {
+    for (let i = 0; i < trashCans.length; i++) {
+        if (Math.hypot(player.position.x - trashCans[i].x, player.position.z - trashCans[i].z) < 2.1) {
             const trashCount = getTotalItemCount('trash');
             if (trashCount > 0) {
                 unlockBadge('good_pedestrian');
@@ -1608,11 +1630,14 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => keys[e.code] = false);
 
 let isDragging = false, prevMouse = { x: 0, y: 0 };
-canvas.addEventListener('mousedown', e => {
-    if (gameStarted && !carEvent.active && !rebirthAnim.active && !lightningAnim.active && !sleepAnim.active && !player.isDead && !vendingOpen && !bedModalOpen) {
-        isDragging = true; prevMouse = { x: e.clientX, y: e.clientY };
-    }
-});
+const canvasEl = typeof canvas !== 'undefined' ? canvas : document.getElementById('game-canvas');
+if (canvasEl) {
+    canvasEl.addEventListener('mousedown', e => {
+        if (gameStarted && !carEvent.active && !rebirthAnim.active && !lightningAnim.active && !sleepAnim.active && !player.isDead && !vendingOpen && !bedModalOpen) {
+            isDragging = true; prevMouse = { x: e.clientX, y: e.clientY };
+        }
+    });
+}
 window.addEventListener('mouseup', () => isDragging = false);
 window.addEventListener('mousemove', e => {
     if (!isDragging || !gameStarted || carEvent.active || rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead || vendingOpen || bedModalOpen) return;
@@ -1639,6 +1664,7 @@ document.querySelectorAll('.t-btn').forEach(btn => {
 });
 
 window.addEventListener('resize', () => {
+    if (typeof camera === 'undefined' || typeof renderer === 'undefined') return;
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1651,19 +1677,33 @@ function resolveWorldCollisions() {
     let highest = indoors ? 0.165 : ((Math.abs(player.position.x) >= 4.5 && Math.abs(player.position.x) <= 6.9) ? 0.14 : 0);
 
     if (typeof colliders !== 'undefined') {
-        for (let i = 0; i < colliders.length; i++) {
-            const b = colliders[i];
-            const cx = THREE.MathUtils.clamp(player.position.x, b.minX, b.maxX);
-            const cz = THREE.MathUtils.clamp(player.position.z, b.minZ, b.maxZ);
-            const dx = player.position.x - cx, dz = player.position.z - cz;
-            const dSq = dx * dx + dz * dz;
-            if (dSq < r * r) {
-                if (feetY >= b.maxY - 0.25 && player.velocity.y <= 0) {
-                    highest = Math.max(highest, b.maxY);
-                } else if (feetY < b.maxY - 0.25) {
-                    const dist = Math.sqrt(dSq);
-                    if (dist > 0.0001) { player.position.x += (dx / dist) * (r - dist); player.position.z += (dz / dist) * (r - dist); }
-                    else player.position.z += r;
+        for (let pass = 0; pass < 3; pass++) {
+            for (let i = 0; i < colliders.length; i++) {
+                const b = colliders[i];
+                const cx = THREE.MathUtils.clamp(player.position.x, b.minX, b.maxX);
+                const cz = THREE.MathUtils.clamp(player.position.z, b.minZ, b.maxZ);
+                const dx = player.position.x - cx, dz = player.position.z - cz;
+                const dSq = dx * dx + dz * dz;
+                if (dSq < r * r) {
+                    if (feetY >= b.maxY - 0.25 && player.velocity.y <= 0 && b.maxY < 2.5) {
+                        highest = Math.max(highest, b.maxY);
+                    } else if (feetY < b.maxY - 0.25 || b.maxY >= 2.5) {
+                        const dist = Math.sqrt(dSq);
+                        if (dist > 0.0001) {
+                            player.position.x += (dx / dist) * (r - dist);
+                            player.position.z += (dz / dist) * (r - dist);
+                        } else {
+                            const penLeft = Math.abs(player.position.x - b.minX);
+                            const penRight = Math.abs(b.maxX - player.position.x);
+                            const penTop = Math.abs(player.position.z - b.minZ);
+                            const penBottom = Math.abs(b.maxZ - player.position.z);
+                            const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+                            if (minPen === penLeft) player.position.x = b.minX - r;
+                            else if (minPen === penRight) player.position.x = b.maxX + r;
+                            else if (minPen === penTop) player.position.z = b.minZ - r;
+                            else player.position.z = b.maxZ + r;
+                        }
+                    }
                 }
             }
         }
@@ -1672,11 +1712,11 @@ function resolveWorldCollisions() {
 }
 
 const clock = new THREE.Clock();
-const MAX_BOUND = _halfBorder - 0.6;
 
 function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.1);
+    const maxBound = getHalfBorder() - 0.6;
 
     updateWeatherEffects(dt);
     updateDayNightCycle(dt);
@@ -1714,8 +1754,8 @@ function animate() {
             horizSpeed = moveSpeed;
         }
 
-        player.position.x = THREE.MathUtils.clamp(player.position.x, -MAX_BOUND, MAX_BOUND);
-        player.position.z = THREE.MathUtils.clamp(player.position.z, -MAX_BOUND, MAX_BOUND);
+        player.position.x = THREE.MathUtils.clamp(player.position.x, -maxBound, maxBound);
+        player.position.z = THREE.MathUtils.clamp(player.position.z, -maxBound, maxBound);
         resolveWorldCollisions();
 
         player.currentHeight = THREE.MathUtils.lerp(player.currentHeight, player.isCrouching ? player.crouchHeight : player.standingHeight, 12 * dt);
@@ -1742,6 +1782,9 @@ function animate() {
 }
 
 function startGame() {
+    buildRig();
+    initCameraRig();
+    applyGenderAppearance(selectedGender);
     initDefaultInventory();
     renderWeatherUI();
     renderWalletUI();
