@@ -1,170 +1,299 @@
 /**
  * script.js
- * Player rig, controls, HUD, hunger/thirst vitals, vending machine UI,
- * phone apps, weather/day-night cycle, and game loop.
- * World geometry, colliders, vending machine mesh, trash cans, and grave live in map.js.
+ * Handles the player rig & animations, HUD vitals (Health, Stamina, Hunger, Thirst),
+ * dynamic 10-slot hotbar with drag-and-drop, Vending Machine modal & items
+ * (Spite, Big Nac, Water Bottle, Chips, Medkit, Bandaid, Pregnancy Test),
+ * Smartphone apps (Clock, Weather, Badges, Wallet), weather/day-night logic,
+ * crosswalk car QTE, and main game loop.
+ * Requires map.js to be loaded beforehand.
  */
 
-// Hand props & rig attached to the world scene (created in map.js)
+// Verify map.js globals exist (with safe fallbacks just in case)
+const _vendingPos = typeof VENDING_POS !== 'undefined' ? VENDING_POS : new THREE.Vector3(-6.4, 0.14, -6.5);
+const _gravePos = typeof GRAVE_POS !== 'undefined' ? GRAVE_POS : new THREE.Vector3(35.5, 0, 35.5);
+const _trashCans = typeof TRASH_CANS !== 'undefined' ? TRASH_CANS : [];
+const _halfBorder = typeof HALF_BORDER !== 'undefined' ? HALF_BORDER : 40;
+const _crosswalkZ = typeof CROSSWALK_Z !== 'undefined' ? CROSSWALK_Z : [-18, 18];
+const _crosswalkHalfDepth = typeof CROSSWALK_HALF_DEPTH !== 'undefined' ? CROSSWALK_HALF_DEPTH : 2.2;
+
+// Player Rig + Arm Bandaid Wrap + Credit Card + Food/Drink/Pregnancy Test Props
 const rig = {
-    root: new THREE.Group(), pelvis: new THREE.Group(), midTorso: new THREE.Group(), upperTorso: new THREE.Group(), neck: new THREE.Group(), headGroup: new THREE.Group(),
+    root: new THREE.Group(),
+    pelvis: new THREE.Group(),
+    midTorso: new THREE.Group(),
+    upperTorso: new THREE.Group(),
+    neck: new THREE.Group(),
+    headGroup: new THREE.Group(),
     leftArm: { shoulder: new THREE.Group(), elbow: new THREE.Group(), wrist: new THREE.Group() },
     rightArm: { shoulder: new THREE.Group(), elbow: new THREE.Group(), wrist: new THREE.Group() },
     leftLeg: { hip: new THREE.Group(), knee: new THREE.Group(), ankle: new THREE.Group() },
     rightLeg: { hip: new THREE.Group(), knee: new THREE.Group(), ankle: new THREE.Group() },
-    phoneProp: null, flashlightProp: null, cardProp: null, medkitProp: null, bandaidProp: null,
-    spiteProp: null, waterProp: null, bignacProp: null, chipsProp: null, pregTestProp: null,
+    phoneProp: null,
+    flashlightProp: null,
+    cardProp: null,
+    medkitProp: null,
+    bandaidProp: null,
+    spiteProp: null,
+    waterProp: null,
+    bignacProp: null,
+    chipsProp: null,
+    pregtestProp: null,
     armBandaidWrap: null
 };
 
-function setLayerRec(o, l) { o.layers.set(l); o.children.forEach(c => setLayerRec(c, l)); }
+function setLayerRec(o, l) {
+    o.layers.set(l);
+    o.children.forEach(c => setLayerRec(c, l));
+}
 
 (function buildRig() {
-    const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 }),
-          shirt = new THREE.MeshStandardMaterial({ color: 0x0284c7 }),
-          jacket = new THREE.MeshStandardMaterial({ color: 0x0369a1 }),
-          pants = new THREE.MeshStandardMaterial({ color: 0x1e293b }),
-          shoe = new THREE.MeshStandardMaterial({ color: 0x0f172a }),
-          hair = new THREE.MeshStandardMaterial({ color: 0x2c1e16 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
+    const shirt = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x0369a1 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+    const shoe = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+    const hair = new THREE.MeshStandardMaterial({ color: 0x2c1e16 });
 
     scene.add(rig.root);
-    rig.pelvis.position.y = 0.92; rig.root.add(rig.pelvis);
-    const pM = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.16, 0.18, 14), pants); pM.scale.set(1.12, 1, 0.72); rig.pelvis.add(pM);
-    rig.midTorso.position.y = 0.09; rig.pelvis.add(rig.midTorso);
-    const mM = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.165, 0.22, 14), shirt); mM.scale.set(1.12, 1, 0.72); mM.position.y = 0.11; rig.midTorso.add(mM);
-    rig.upperTorso.position.y = 0.22; rig.midTorso.add(rig.upperTorso);
-    const uM = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.185, 0.24, 14), jacket); uM.scale.set(1.15, 1, 0.74); uM.position.y = 0.12; rig.upperTorso.add(uM);
-    rig.neck.position.y = 0.24; rig.upperTorso.add(rig.neck);
-    rig.headGroup.position.y = 0.09; rig.neck.add(rig.headGroup);
+    rig.pelvis.position.y = 0.92;
+    rig.root.add(rig.pelvis);
 
-    const hM = new THREE.Mesh(new THREE.SphereGeometry(0.135, 18, 16), skin); hM.scale.set(0.95, 1.06, 1); hM.position.y = 0.14;
-    const hCap = new THREE.Mesh(new THREE.SphereGeometry(0.143, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hair); hCap.position.set(0, 0.145, 0.008); hCap.rotation.x = 0.18;
-    const eyeW = new THREE.MeshBasicMaterial({ color: 0xffffff }), pup = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const pM = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.16, 0.18, 14), pants);
+    pM.scale.set(1.12, 1, 0.72);
+    rig.pelvis.add(pM);
+
+    rig.midTorso.position.y = 0.09;
+    rig.pelvis.add(rig.midTorso);
+
+    const mM = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.165, 0.22, 14), shirt);
+    mM.scale.set(1.12, 1, 0.72);
+    mM.position.y = 0.11;
+    rig.midTorso.add(mM);
+
+    rig.upperTorso.position.y = 0.22;
+    rig.midTorso.add(rig.upperTorso);
+
+    const uM = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.185, 0.24, 14), jacket);
+    uM.scale.set(1.15, 1, 0.74);
+    uM.position.y = 0.12;
+    rig.upperTorso.add(uM);
+
+    rig.neck.position.y = 0.24;
+    rig.upperTorso.add(rig.neck);
+
+    rig.headGroup.position.y = 0.09;
+    rig.neck.add(rig.headGroup);
+
+    const hM = new THREE.Mesh(new THREE.SphereGeometry(0.135, 18, 16), skin);
+    hM.scale.set(0.95, 1.06, 1);
+    hM.position.y = 0.14;
+
+    const hCap = new THREE.Mesh(new THREE.SphereGeometry(0.143, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
+    hCap.position.set(0, 0.145, 0.008);
+    hCap.rotation.x = 0.18;
+
+    const eyeW = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const pup = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     [-0.048, 0.048].forEach(ex => {
-        const e = new THREE.Mesh(new THREE.CircleGeometry(0.02, 12), eyeW); e.position.set(ex, 0.16, -0.132); e.rotation.y = Math.PI;
-        const p = new THREE.Mesh(new THREE.CircleGeometry(0.01, 10), pup); p.position.set(ex, 0.16, -0.134); p.rotation.y = Math.PI;
+        const e = new THREE.Mesh(new THREE.CircleGeometry(0.02, 12), eyeW);
+        e.position.set(ex, 0.16, -0.132);
+        e.rotation.y = Math.PI;
+        const p = new THREE.Mesh(new THREE.CircleGeometry(0.01, 10), pup);
+        p.position.set(ex, 0.16, -0.134);
+        p.rotation.y = Math.PI;
         rig.headGroup.add(e, p);
     });
     rig.headGroup.add(hM, hCap);
 
     function buildArm(a, s) {
-        a.shoulder.position.set(s * 0.265, 0.21, 0); rig.upperTorso.add(a.shoulder);
-        const u = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.25, 12), jacket); u.position.y = -0.125; a.shoulder.add(u);
-        a.elbow.position.y = -0.25; a.shoulder.add(a.elbow);
-        const f = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.23, 12), skin); f.position.y = -0.115; a.elbow.add(f);
-        a.wrist.position.y = -0.23; a.elbow.add(a.wrist);
-        const h = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), skin); h.position.y = -0.045; a.wrist.add(h);
+        a.shoulder.position.set(s * 0.265, 0.21, 0);
+        rig.upperTorso.add(a.shoulder);
+        const u = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.25, 12), jacket);
+        u.position.y = -0.125;
+        a.shoulder.add(u);
+        a.elbow.position.y = -0.25;
+        a.shoulder.add(a.elbow);
+        const f = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.038, 0.23, 12), skin);
+        f.position.y = -0.115;
+        a.elbow.add(f);
+        a.wrist.position.y = -0.23;
+        a.elbow.add(a.wrist);
+        const h = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 10), skin);
+        h.position.y = -0.045;
+        a.wrist.add(h);
     }
-    buildArm(rig.leftArm, -1); buildArm(rig.rightArm, 1);
+    buildArm(rig.leftArm, -1);
+    buildArm(rig.rightArm, 1);
 
     // Persistent bandaid wrap on left forearm
-    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.043, 0.055, 14), new THREE.MeshStandardMaterial({ color: 0xd69e66, roughness: 0.8 }));
-    wrap.position.y = -0.11; wrap.visible = false;
-    rig.leftArm.elbow.add(wrap); rig.armBandaidWrap = wrap;
+    const wrap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.045, 0.043, 0.055, 14),
+        new THREE.MeshStandardMaterial({ color: 0xd69e66, roughness: 0.8 })
+    );
+    wrap.position.y = -0.11;
+    wrap.visible = false;
+    rig.leftArm.elbow.add(wrap);
+    rig.armBandaidWrap = wrap;
 
-    // Hand props
+    // Right-hand held props
     const ph = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.165, 0.012), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-    ph.position.set(-0.02, -0.055, -0.055); ph.visible = false; rig.rightArm.wrist.add(ph); rig.phoneProp = ph;
+    ph.position.set(-0.02, -0.055, -0.055);
+    ph.visible = false;
+    rig.rightArm.wrist.add(ph);
+    rig.phoneProp = ph;
 
     const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.02, 0.16, 10), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
-    fl.rotation.x = Math.PI / 2; fl.position.set(0, -0.05, -0.05); fl.visible = false; rig.rightArm.wrist.add(fl); rig.flashlightProp = fl;
+    fl.rotation.x = Math.PI / 2;
+    fl.position.set(0, -0.05, -0.05);
+    fl.visible = false;
+    rig.rightArm.wrist.add(fl);
+    rig.flashlightProp = fl;
 
     const cc = new THREE.Group();
     const ccBody = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.054, 0.006), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35, metalness: 0.4 }));
     const ccChip = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.012, 0.008), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
     ccChip.position.set(-0.024, 0.005, 0);
     cc.add(ccBody, ccChip);
-    cc.position.set(-0.01, -0.055, -0.055); cc.visible = false; rig.rightArm.wrist.add(cc); rig.cardProp = cc;
+    cc.position.set(-0.01, -0.055, -0.055);
+    cc.visible = false;
+    rig.rightArm.wrist.add(cc);
+    rig.cardProp = cc;
 
     const mk = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
-    mk.position.set(0, -0.07, -0.06); mk.visible = false; rig.rightArm.wrist.add(mk); rig.medkitProp = mk;
+    mk.position.set(0, -0.07, -0.06);
+    mk.visible = false;
+    rig.rightArm.wrist.add(mk);
+    rig.medkitProp = mk;
 
     const bd = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.055), new THREE.MeshStandardMaterial({ color: 0xd69e66, roughness: 0.8 }));
-    bd.position.set(0, -0.05, -0.05); bd.visible = false; rig.rightArm.wrist.add(bd); rig.bandaidProp = bd;
+    bd.position.set(0, -0.05, -0.05);
+    bd.visible = false;
+    rig.rightArm.wrist.add(bd);
+    rig.bandaidProp = bd;
 
-    // Green Bottle of "Spite"
-    const spite = new THREE.Group();
-    const spBody = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.13, 12), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25 }));
-    const spNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.03, 0.05, 12), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25 }));
-    spNeck.position.y = 0.085;
-    const spCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.016, 12), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
-    spCap.position.y = 0.115;
-    spite.add(spBody, spNeck, spCap);
-    spite.position.set(0, -0.05, -0.055); spite.visible = false; rig.rightArm.wrist.add(spite); rig.spiteProp = spite;
+    // Green bottle of "Spite"
+    const spiteGroup = new THREE.Group();
+    const spiteBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25 }));
+    const spiteCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+    spiteCap.position.y = 0.095;
+    spiteGroup.add(spiteBody, spiteCap);
+    spiteGroup.position.set(0, -0.05, -0.055);
+    spiteGroup.visible = false;
+    rig.rightArm.wrist.add(spiteGroup);
+    rig.spiteProp = spiteGroup;
 
     // Water Bottle
-    const water = new THREE.Group();
-    const wBody = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 12), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.8, roughness: 0.2 }));
-    const wCap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.018, 12), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
-    wCap.position.y = 0.078;
-    water.add(wBody, wCap);
-    water.position.set(0, -0.05, -0.055); water.visible = false; rig.rightArm.wrist.add(water); rig.waterProp = water;
+    const waterGroup = new THREE.Group();
+    const waterBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, transparent: true, opacity: 0.85 }));
+    const waterCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
+    waterCap.position.y = 0.095;
+    waterGroup.add(waterBody, waterCap);
+    waterGroup.position.set(0, -0.05, -0.055);
+    waterGroup.visible = false;
+    rig.rightArm.wrist.add(waterGroup);
+    rig.waterProp = waterGroup;
 
     // Big Nac Burger
-    const bignac = new THREE.Group();
-    const bunMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 });
-    const pattyMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
-    const topBun = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), bunMat);
-    topBun.position.y = 0.02;
-    const p1 = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.014, 12), pattyMat);
-    p1.position.y = 0.012;
-    const midBun = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.01, 12), bunMat);
-    const p2 = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.014, 12), pattyMat);
-    p2.position.y = -0.012;
-    const botBun = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.05, 0.016, 12), bunMat);
-    botBun.position.y = -0.026;
-    bignac.add(topBun, p1, midBun, p2, botBun);
-    bignac.position.set(0, -0.05, -0.065); bignac.visible = false; rig.rightArm.wrist.add(bignac); rig.bignacProp = bignac;
+    const burgerGroup = new THREE.Group();
+    const bunBot = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.064, 0.025, 12), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+    const patty = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.025, 12), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
+    patty.position.y = 0.024;
+    const bunTop = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+    bunTop.position.y = 0.036;
+    burgerGroup.add(bunBot, patty, bunTop);
+    burgerGroup.position.set(0, -0.06, -0.06);
+    burgerGroup.visible = false;
+    rig.rightArm.wrist.add(burgerGroup);
+    rig.bignacProp = burgerGroup;
 
-    // Bag of Chips
-    const chips = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.045), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 }));
-    chips.position.set(0, -0.055, -0.06); chips.visible = false; rig.rightArm.wrist.add(chips); rig.chipsProp = chips;
+    // Chips Bag
+    const chipsMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.045), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 }));
+    chipsMesh.position.set(0, -0.055, -0.055);
+    chipsMesh.visible = false;
+    rig.rightArm.wrist.add(chipsMesh);
+    rig.chipsProp = chipsMesh;
 
-    // Pregnancy Test Stick
-    const pTest = new THREE.Group();
-    const ptStick = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.13, 0.008), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
-    const ptWin = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.026, 0.01), new THREE.MeshBasicMaterial({ color: 0xfecdd3 }));
-    ptWin.position.y = 0.015;
-    pTest.add(ptStick, ptWin);
-    pTest.position.set(0, -0.055, -0.055); pTest.visible = false; rig.rightArm.wrist.add(pTest); rig.pregTestProp = pTest;
+    // Pregnancy Test Stick (always shows negative)
+    const ptGroup = new THREE.Group();
+    const ptStick = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.012), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
+    const ptCap = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.04, 0.014), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
+    ptCap.position.y = -0.065;
+    const ptWindow = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.032, 0.014), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+    ptWindow.position.y = 0.015;
+    const ptLine = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.003, 0.015), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    ptLine.position.y = 0.022;
+    ptGroup.add(ptStick, ptCap, ptWindow, ptLine);
+    ptGroup.position.set(0, -0.05, -0.055);
+    ptGroup.visible = false;
+    rig.rightArm.wrist.add(ptGroup);
+    rig.pregtestProp = ptGroup;
 
     function buildLeg(l, s) {
-        l.hip.position.set(s * 0.11, -0.08, 0); rig.pelvis.add(l.hip);
-        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.06, 0.38, 12), pants); t.position.y = -0.19; l.hip.add(t);
-        l.knee.position.y = -0.38; l.hip.add(l.knee);
-        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.38, 12), pants); sh.position.y = -0.19; l.knee.add(sh);
-        l.ankle.position.y = -0.38; l.knee.add(l.ankle);
-        const ft = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.24), shoe); ft.position.set(0, -0.04, -0.05); l.ankle.add(ft);
+        l.hip.position.set(s * 0.11, -0.08, 0);
+        rig.pelvis.add(l.hip);
+        const t = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.06, 0.38, 12), pants);
+        t.position.y = -0.19;
+        l.hip.add(t);
+        l.knee.position.y = -0.38;
+        l.hip.add(l.knee);
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.38, 12), pants);
+        sh.position.y = -0.19;
+        l.knee.add(sh);
+        l.ankle.position.y = -0.38;
+        l.knee.add(l.ankle);
+        const ft = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.24), shoe);
+        ft.position.set(0, -0.04, -0.05);
+        l.ankle.add(ft);
     }
-    buildLeg(rig.leftLeg, -1); buildLeg(rig.rightLeg, 1);
+    buildLeg(rig.leftLeg, -1);
+    buildLeg(rig.rightLeg, 1);
 
-    rig.root.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
-    setLayerRec(rig.headGroup, 1); rig.headGroup.visible = false;
+    rig.root.traverse(c => {
+        if (c.isMesh) {
+            c.castShadow = true;
+            c.receiveShadow = true;
+        }
+    });
+    setLayerRec(rig.headGroup, 1);
+    rig.headGroup.visible = false;
 })();
 
 // First-person Bandaid Application Animation State
 const bandaidApplyAnim = { active: false, timer: 0, duration: 0.75 };
 
 // Lightning Strike Cutscene
-const lightningAnim = { active: false, timer: 0, duration: 1.5, startX: 0, startZ: 0, knockX: 0, knockZ: 0, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
+const lightningAnim = {
+    active: false, timer: 0, duration: 1.5,
+    startX: 0, startZ: 0, knockX: 0, knockZ: 0,
+    camPos: new THREE.Vector3(), camLook: new THREE.Vector3()
+};
 
 function startLightningAnimation() {
-    lightningAnim.active = true; lightningAnim.timer = 0;
-    lightningAnim.startX = player.position.x; lightningAnim.startZ = player.position.z;
+    lightningAnim.active = true;
+    lightningAnim.timer = 0;
+    lightningAnim.startX = player.position.x;
+    lightningAnim.startZ = player.position.z;
     const a = Math.random() * Math.PI * 2;
-    lightningAnim.knockX = Math.cos(a) * 2.2; lightningAnim.knockZ = Math.sin(a) * 2.2;
+    lightningAnim.knockX = Math.cos(a) * 2.2;
+    lightningAnim.knockZ = Math.sin(a) * 2.2;
     if (phoneOpen) togglePhone(false);
     closeVendingModal();
     player.isCrouching = false;
-    setLayerRec(rig.pelvis, 0); setLayerRec(rig.headGroup, 0); rig.headGroup.visible = true;
+    setLayerRec(rig.pelvis, 0);
+    setLayerRec(rig.headGroup, 0);
+    rig.headGroup.visible = true;
 }
 
 function updateLightningAnimation(dt) {
     if (!lightningAnim.active) return;
     lightningAnim.timer += dt;
-    const t = lightningAnim.timer, p = player.position;
-    lightningAnim.camPos.set(p.x + 4.4, 2.75, p.z + 4.6); lightningAnim.camLook.set(p.x, 1.0, p.z);
-    camera.position.lerp(lightningAnim.camPos, Math.min(1, 10 * dt)); camera.lookAt(lightningAnim.camLook);
+    const t = lightningAnim.timer;
+    const p = player.position;
+    lightningAnim.camPos.set(p.x + 4.4, 2.75, p.z + 4.6);
+    lightningAnim.camLook.set(p.x, 1.0, p.z);
+    camera.position.lerp(lightningAnim.camPos, Math.min(1, 10 * dt));
+    camera.lookAt(lightningAnim.camLook);
+
     if (t > 0.35 && t < 1.15) {
         const f = (t - 0.35) / 0.8;
         p.x = THREE.MathUtils.clamp(lightningAnim.startX + lightningAnim.knockX * f, -MAX_BOUND, MAX_BOUND);
@@ -172,13 +301,19 @@ function updateLightningAnimation(dt) {
         resolveWorldCollisions();
     }
     if (t >= lightningAnim.duration) {
-        lightningAnim.active = false; p.y = player.groundY + player.currentHeight;
-        if (!carEvent.active && !rebirthAnim.active) { rig.headGroup.visible = false; setLayerRec(rig.headGroup, 1); }
+        lightningAnim.active = false;
+        p.y = player.groundY + player.currentHeight;
+        if (!carEvent.active && !rebirthAnim.active) {
+            rig.headGroup.visible = false;
+            setLayerRec(rig.headGroup, 1);
+        }
         if (player.health <= 0) triggerPlayerDeath('lightning');
     }
 }
 
-let animCycleTime = 0, lastBodyLayer = 0, lastHeadVisible = false;
+let animCycleTime = 0;
+let lastBodyLayer = 0;
+let lastHeadVisible = false;
 
 function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrounded) {
     rig.root.position.set(player.position.x, player.groundY, player.position.z);
@@ -197,7 +332,7 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     rig.waterProp.visible = (heldType === 'water');
     rig.bignacProp.visible = (heldType === 'bignac');
     rig.chipsProp.visible = (heldType === 'chips');
-    rig.pregTestProp.visible = (heldType === 'preg_test');
+    rig.pregtestProp.visible = (heldType === 'pregtest');
     rig.armBandaidWrap.visible = (player.activeBandaidTimer > 0);
 
     const isCutscene = carEvent.active || rebirthAnim.active || lightningAnim.active;
@@ -220,7 +355,8 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     if (isMoving) animCycleTime += dt * (isRunning ? 14.5 : (isCrouching ? 6.5 : 9.0));
     else animCycleTime = 0;
 
-    const s = Math.sin(animCycleTime), c = Math.cos(animCycleTime);
+    const s = Math.sin(animCycleTime);
+    const c = Math.cos(animCycleTime);
     let pelvisY = 0.92, pelvisPitch = 0, midTorsoPitch = 0, upperTorsoPitch = 0;
     let lHipX = 0, lKneeX = 0, lAnkleX = 0, rHipX = 0, rKneeX = 0, rAnkleX = 0;
     let lShldrX = 0, lElbowX = 0, rShldrX = 0, rElbowX = 0;
@@ -230,52 +366,114 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
         const t = lightningAnim.timer;
         if (t < 0.45) {
             const j = Math.sin(t * 75);
-            pelvisY = 0.98 + Math.abs(j) * 0.14; pelvisPitch = -0.25 + j * 0.15; midTorsoPitch = -0.3 + j * 0.18;
-            lShldrX = 2.3 + j * 0.4; lElbowX = 0.65; rShldrX = 2.3 - j * 0.4; rElbowX = 0.65;
-            lHipX = 0.45; lKneeX = -0.85; rHipX = -0.35; rKneeX = -0.65;
+            pelvisY = 0.98 + Math.abs(j) * 0.14;
+            pelvisPitch = -0.25 + j * 0.15;
+            midTorsoPitch = -0.3 + j * 0.18;
+            lShldrX = 2.3 + j * 0.4;
+            lElbowX = 0.65;
+            rShldrX = 2.3 - j * 0.4;
+            rElbowX = 0.65;
+            lHipX = 0.45;
+            lKneeX = -0.85;
+            rHipX = -0.35;
+            rKneeX = -0.65;
         } else {
             const getUpT = Math.max(0, (t - 1.1) / 0.4);
-            pelvisY = THREE.MathUtils.lerp(0.28, 0.92, getUpT); pelvisPitch = THREE.MathUtils.lerp(1.3, 0, getUpT);
-            lHipX = -0.35 * (1 - getUpT); lKneeX = -0.45 * (1 - getUpT); rHipX = 0.35 * (1 - getUpT); rKneeX = -0.75 * (1 - getUpT);
+            pelvisY = THREE.MathUtils.lerp(0.28, 0.92, getUpT);
+            pelvisPitch = THREE.MathUtils.lerp(1.3, 0, getUpT);
+            lHipX = -0.35 * (1 - getUpT);
+            lKneeX = -0.45 * (1 - getUpT);
+            rHipX = 0.35 * (1 - getUpT);
+            rKneeX = -0.75 * (1 - getUpT);
         }
     } else if (rebirthAnim.active) {
         const t = rebirthAnim.timer;
         if (t < 1.35) {
             const dFreq = Math.sin(t * 24);
-            pelvisY = -0.65 + (t / 1.35) * 0.55; pelvisPitch = 0.25;
-            lShldrX = 1.9 + dFreq * 0.65; lElbowX = 0.85; rShldrX = 1.9 - dFreq * 0.65; rElbowX = 0.85;
-            lHipX = 0.5; lKneeX = -1.0; rHipX = 0.5; rKneeX = -1.0;
+            pelvisY = -0.65 + (t / 1.35) * 0.55;
+            pelvisPitch = 0.25;
+            lShldrX = 1.9 + dFreq * 0.65;
+            lElbowX = 0.85;
+            rShldrX = 1.9 - dFreq * 0.65;
+            rElbowX = 0.85;
+            lHipX = 0.5;
+            lKneeX = -1.0;
+            rHipX = 0.5;
+            rKneeX = -1.0;
         } else {
             const popT = Math.min(1, (t - 1.35) / 0.95);
             pelvisY = THREE.MathUtils.lerp(-0.1, 0.92, popT) + Math.sin(popT * Math.PI) * 1.15;
-            lShldrX = 1.35 * (1 - popT * 0.5); rShldrX = 1.35 * (1 - popT * 0.5);
+            lShldrX = 1.35 * (1 - popT * 0.5);
+            rShldrX = 1.35 * (1 - popT * 0.5);
         }
     } else if (carEvent.active && carEvent.phase === 'dodge_anim') {
         const t = Math.min(1, carEvent.animTimer / 0.85);
-        pelvisY = 0.92 + Math.sin(t * Math.PI) * 0.95; pelvisPitch = -0.35 * Math.sin(t * Math.PI);
-        lHipX = 0.85; lKneeX = -1.35; rHipX = 0.65; rKneeX = -1.1; lShldrX = 1.2; rShldrX = 1.2;
+        pelvisY = 0.92 + Math.sin(t * Math.PI) * 0.95;
+        pelvisPitch = -0.35 * Math.sin(t * Math.PI);
+        lHipX = 0.85;
+        lKneeX = -1.35;
+        rHipX = 0.65;
+        rKneeX = -1.1;
+        lShldrX = 1.2;
+        rShldrX = 1.2;
     } else if (carEvent.active && carEvent.phase === 'hit_anim') {
         const t = Math.min(1, carEvent.animTimer / 1.1);
-        pelvisY = Math.max(0.28, 0.92 + Math.sin(t * Math.PI) * 1.3 - t * 0.65); pelvisPitch = t * 1.35;
-        lHipX = -0.4; lKneeX = -0.5; rHipX = 0.3; rKneeX = -0.7; lShldrX = 1.4; rShldrX = 1.1;
+        pelvisY = Math.max(0.28, 0.92 + Math.sin(t * Math.PI) * 1.3 - t * 0.65);
+        pelvisPitch = t * 1.35;
+        lHipX = -0.4;
+        lKneeX = -0.5;
+        rHipX = 0.3;
+        rKneeX = -0.7;
+        lShldrX = 1.4;
+        rShldrX = 1.1;
     } else if (!isGrounded) {
         pelvisY = 0.96 + (player.position.y - player.currentHeight - player.groundY);
-        lHipX = 0.65; lKneeX = -1.15; rHipX = 0.35; rKneeX = -0.75; lShldrX = 0.75; rShldrX = 0.55;
+        lHipX = 0.65;
+        lKneeX = -1.15;
+        rHipX = 0.35;
+        rKneeX = -0.75;
+        lShldrX = 0.75;
+        rShldrX = 0.55;
     } else if (isCrouching) {
-        pelvisY = 0.56 + (isMoving ? Math.abs(c) * 0.025 : 0); pelvisPitch = -0.12;
+        pelvisY = 0.56 + (isMoving ? Math.abs(c) * 0.025 : 0);
+        pelvisPitch = -0.12;
         const st = isMoving ? 0.38 : 0;
-        lHipX = 0.85 + s * st; lKneeX = -1.45; lAnkleX = 0.6; rHipX = 0.85 - s * st; rKneeX = -1.45; rAnkleX = 0.6;
-        lShldrX = 0.18 - s * 0.25; lElbowX = 0.55; rShldrX = 0.18 + s * 0.25; rElbowX = 0.55;
+        lHipX = 0.85 + s * st;
+        lKneeX = -1.45;
+        lAnkleX = 0.6;
+        rHipX = 0.85 - s * st;
+        rKneeX = -1.45;
+        rAnkleX = 0.6;
+        lShldrX = 0.18 - s * 0.25;
+        lElbowX = 0.55;
+        rShldrX = 0.18 + s * 0.25;
+        rElbowX = 0.55;
     } else if (isMoving && isRunning) {
-        pelvisY = 0.90 + Math.abs(c) * 0.06; pelvisPitch = -0.10;
-        lHipX = s * 0.85; lKneeX = -Math.max(0, -s) * 1.15 - 0.15; rHipX = -s * 0.85; rKneeX = -Math.max(0, s) * 1.15 - 0.15;
-        lShldrX = -s * 0.85; lElbowX = 0.85; rShldrX = s * 0.85; rElbowX = 0.85;
+        pelvisY = 0.90 + Math.abs(c) * 0.06;
+        pelvisPitch = -0.10;
+        lHipX = s * 0.85;
+        lKneeX = -Math.max(0, -s) * 1.15 - 0.15;
+        rHipX = -s * 0.85;
+        rKneeX = -Math.max(0, s) * 1.15 - 0.15;
+        lShldrX = -s * 0.85;
+        lElbowX = 0.85;
+        rShldrX = s * 0.85;
+        rElbowX = 0.85;
     } else if (isMoving) {
         pelvisY = 0.91 + Math.abs(c) * 0.025;
-        lHipX = s * 0.48; lKneeX = -Math.max(0, -s) * 0.55; rHipX = -s * 0.48; rKneeX = -Math.max(0, s) * 0.55;
-        lShldrX = -s * 0.42; lElbowX = 0.25; rShldrX = s * 0.42; rElbowX = 0.25;
+        lHipX = s * 0.48;
+        lKneeX = -Math.max(0, -s) * 0.55;
+        rHipX = -s * 0.48;
+        rKneeX = -Math.max(0, s) * 0.55;
+        lShldrX = -s * 0.42;
+        lElbowX = 0.25;
+        rShldrX = s * 0.42;
+        rElbowX = 0.25;
     } else {
-        pelvisY = 0.92; midTorsoPitch = Math.sin(clock.elapsedTime * 2.2) * 0.015; lElbowX = 0.12; rElbowX = 0.12;
+        pelvisY = 0.92;
+        midTorsoPitch = Math.sin(clock.elapsedTime * 2.2) * 0.015;
+        lElbowX = 0.12;
+        rElbowX = 0.12;
     }
 
     if (bandaidApplyAnim.active) {
@@ -293,13 +491,16 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
             bandaidApplyAnim.active = false;
             lastBodyLayer = -1;
         }
-    } else if (!isCutscene) {
-        if (heldType === 'phone' || heldType === 'card' || heldType === 'preg_test') {
-            rShldrX = 0.85 + player.pitch * 0.45; rElbowX = 0.95;
+    } else if (!isCutscene && heldType) {
+        if (heldType === 'phone' || heldType === 'card' || heldType === 'pregtest') {
+            rShldrX = 0.85 + player.pitch * 0.45;
+            rElbowX = 0.95;
         } else if (heldType === 'flashlight') {
-            rShldrX = flashlightOn ? (0.95 + player.pitch * 0.5) : 0.45; rElbowX = 0.5;
-        } else if (heldType) {
-            rShldrX = 0.75; rElbowX = 0.7;
+            rShldrX = flashlightOn ? (0.95 + player.pitch * 0.5) : 0.45;
+            rElbowX = 0.5;
+        } else {
+            rShldrX = 0.78;
+            rElbowX = 0.72;
         }
     }
 
@@ -322,43 +523,94 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     rig.rightArm.elbow.rotation.x = THREE.MathUtils.lerp(rig.rightArm.elbow.rotation.x, rElbowX, lr);
 }
 
-// Weather, Audio & Lightning Effects
+// Weather, Audio & Day/Night State
 const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-let currentWeather = 'Clear', currentDayNumber = 1, weatherTimer = 0, nextWeatherDuration = 180;
+let currentWeather = 'Clear';
+let currentDayNumber = 1;
+let weatherTimer = 0;
+let nextWeatherDuration = 180;
 const genWeather = () => ['Clear', 'Clear', 'Clear', 'Rain', 'Rain', 'Thunder'][Math.floor(Math.random() * 6)];
 let sevenDayForecast = Array.from({ length: 7 }, (_, i) => {
-    const w = i === 0 ? 'Clear' : genWeather(), high = w === 'Clear' ? 75 : (w === 'Rain' ? 65 : 61);
+    const w = i === 0 ? 'Clear' : genWeather();
+    const high = w === 'Clear' ? 75 : (w === 'Rain' ? 65 : 61);
     return { weather: w, high, low: high - 16 };
 });
 
-let lightningFlashIntensity = 0, nextLightningCooldown = 5;
+let lightningFlashIntensity = 0;
+let nextLightningCooldown = 5;
+
 const ozoneWarningEl = document.createElement('div');
 ozoneWarningEl.textContent = '⚡ you smell ozone and feel tingly';
-Object.assign(ozoneWarningEl.style, { position: 'fixed', top: '68px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(14,116,144,0.92)', border: '2px solid #67e8f9', color: '#ecfeff', padding: '7px 18px', borderRadius: '10px', fontWeight: '700', fontSize: '14px', display: 'none', zIndex: '36', boxShadow: '0 0 22px rgba(34,211,238,0.65)', pointerEvents: 'none' });
+Object.assign(ozoneWarningEl.style, {
+    position: 'fixed', top: '68px', left: '50%', transform: 'translateX(-50%)',
+    background: 'rgba(14,116,144,0.92)', border: '2px solid #67e8f9', color: '#ecfeff',
+    padding: '7px 18px', borderRadius: '10px', fontWeight: '700', fontSize: '14px',
+    display: 'none', zIndex: '36', boxShadow: '0 0 22px rgba(34,211,238,0.65)', pointerEvents: 'none'
+});
 document.body.appendChild(ozoneWarningEl);
+
+const statusToastEl = document.createElement('div');
+Object.assign(statusToastEl.style, {
+    position: 'fixed', top: '112px', left: '50%', transform: 'translateX(-50%)',
+    background: 'rgba(15,23,42,0.94)', border: '2px solid #38bdf8', color: '#f8fafc',
+    padding: '8px 18px', borderRadius: '10px', fontWeight: '700', fontSize: '14px',
+    display: 'none', zIndex: '37', boxShadow: '0 6px 20px rgba(0,0,0,0.5)', pointerEvents: 'none'
+});
+document.body.appendChild(statusToastEl);
+
+let statusToastTimeout = null;
+function showStatusToast(msg, borderColor = '#38bdf8') {
+    statusToastEl.textContent = msg;
+    statusToastEl.style.borderColor = borderColor;
+    statusToastEl.style.display = 'block';
+    clearTimeout(statusToastTimeout);
+    statusToastTimeout = setTimeout(() => {
+        statusToastEl.style.display = 'none';
+    }, 3000);
+}
 
 const directStrikeState = { pending: false, timer: 0, chance: 0.045 };
 let audioCtx = null;
+
 function playThunderSound(direct = false) {
     try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
-        const dur = direct ? 2.8 : 2.2, len = audioCtx.sampleRate * dur, buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate), d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (direct ? 0.95 : 0.75)));
-        const src = audioCtx.createBufferSource(); src.buffer = buf;
-        const flt = audioCtx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.setValueAtTime(direct ? 480 : 190, audioCtx.currentTime); flt.frequency.exponentialRampToValueAtTime(45, audioCtx.currentTime + dur);
-        const gn = audioCtx.createGain(); gn.gain.setValueAtTime(direct ? 0.75 : 0.45, audioCtx.currentTime); gn.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
-        src.connect(flt); flt.connect(gn); gn.connect(audioCtx.destination); src.start();
+        const dur = direct ? 2.8 : 2.2;
+        const len = audioCtx.sampleRate * dur;
+        const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+            d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (direct ? 0.95 : 0.75)));
+        }
+        const src = audioCtx.createBufferSource();
+        src.buffer = buf;
+        const flt = audioCtx.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(direct ? 480 : 190, audioCtx.currentTime);
+        flt.frequency.exponentialRampToValueAtTime(45, audioCtx.currentTime + dur);
+        const gn = audioCtx.createGain();
+        gn.gain.setValueAtTime(direct ? 0.75 : 0.45, audioCtx.currentTime);
+        gn.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+        src.connect(flt);
+        flt.connect(gn);
+        gn.connect(audioCtx.destination);
+        src.start();
     } catch (e) {}
 }
 
 function triggerLightningStrike(targetPlayer = false) {
     lightningFlashIntensity = targetPlayer ? 1.4 : 1.0;
-    const a = Math.random() * Math.PI * 2, dist = 45 + Math.random() * 95;
+    const a = Math.random() * Math.PI * 2;
+    const dist = 45 + Math.random() * 95;
     const bx = targetPlayer ? player.position.x : player.position.x + Math.cos(a) * dist;
     const bz = targetPlayer ? player.position.z : player.position.z + Math.sin(a) * dist;
-    if (typeof spawnLightningBoltVisual === 'function') spawnLightningBoltVisual(bx, bz, targetPlayer);
+
+    if (typeof spawnLightningBoltVisual === 'function') {
+        spawnLightningBoltVisual(bx, bz, targetPlayer);
+    }
     playThunderSound(targetPlayer);
+
     if (targetPlayer && !player.isDead && !rebirthAnim.active) {
         unlockBadge('lightning_lucky');
         player.health = Math.max(0, player.health - 30);
@@ -373,72 +625,94 @@ function updateWeatherEffects(dt) {
         currentWeather = sevenDayForecast[1].weather;
         sevenDayForecast[0].weather = currentWeather;
         sevenDayForecast[1].weather = genWeather();
-        weatherTimer = 0; nextWeatherDuration = 160 + Math.random() * 80;
+        weatherTimer = 0;
+        nextWeatherDuration = 160 + Math.random() * 80;
         if (typeof setRainVisible === 'function') setRainVisible(currentWeather !== 'Clear');
-        if (currentWeather !== 'Thunder') { directStrikeState.pending = false; ozoneWarningEl.style.display = 'none'; }
+        if (currentWeather !== 'Thunder') {
+            directStrikeState.pending = false;
+            ozoneWarningEl.style.display = 'none';
+        }
         renderWeatherUI();
     }
+
     if (typeof updateRainParticles === 'function') {
         updateRainParticles(dt, player.position.x, player.position.z);
     }
+
     if (directStrikeState.pending) {
         directStrikeState.timer -= dt;
-        if (directStrikeState.timer <= 0) { directStrikeState.pending = false; ozoneWarningEl.style.display = 'none'; triggerLightningStrike(true); nextLightningCooldown = 6; }
+        if (directStrikeState.timer <= 0) {
+            directStrikeState.pending = false;
+            ozoneWarningEl.style.display = 'none';
+            triggerLightningStrike(true);
+            nextLightningCooldown = 6;
+        }
     } else if (currentWeather === 'Thunder' && (nextLightningCooldown -= dt) <= 0) {
         if (!player.isDead && !rebirthAnim.active && !carEvent.active && !lightningAnim.active && Math.random() < directStrikeState.chance) {
-            directStrikeState.pending = true; directStrikeState.timer = 1.2; ozoneWarningEl.style.display = 'block';
-        } else { triggerLightningStrike(false); nextLightningCooldown = 4 + Math.random() * 8; }
+            directStrikeState.pending = true;
+            directStrikeState.timer = 1.2;
+            ozoneWarningEl.style.display = 'block';
+        } else {
+            triggerLightningStrike(false);
+            nextLightningCooldown = 4 + Math.random() * 8;
+        }
     }
+
     if (lightningFlashIntensity > 0) {
         lightningFlashIntensity = Math.max(0, lightningFlashIntensity - dt * 3.8);
-        if (typeof updateLightningVisualIntensity === 'function') updateLightningVisualIntensity(lightningFlashIntensity);
-    } else if (typeof updateLightningVisualIntensity === 'function') {
-        updateLightningVisualIntensity(0);
+    }
+    if (typeof updateLightningVisualIntensity === 'function') {
+        updateLightningVisualIntensity(lightningFlashIntensity);
     }
 }
 
-// Day/Night & HUD DOM
+// Day/Night & HUD DOM References
 const TOTAL_CYCLE = 1200;
-let cycleElapsed = 120, lastDisplayedSecond = -1, currentPhaseName = "Day", lastPhaseName = "";
+let cycleElapsed = 120;
+let lastDisplayedSecond = -1;
+let currentPhaseName = "Day";
+let lastPhaseName = "";
 
 const dom = {
-    phoneTopTime: document.getElementById('phone-top-time'), appClockTime: document.getElementById('app-clock-time'), appClockPhase: document.getElementById('app-clock-phase'),
-    weatherIcon: document.getElementById('weather-icon'), weatherTemp: document.getElementById('weather-temp'), weatherDesc: document.getElementById('weather-desc'),
-    weatherSky: document.getElementById('weather-sky'), weatherWind: document.getElementById('weather-wind'), forecastList: document.getElementById('forecast-list'),
-    phoneModal: document.getElementById('phone-modal'), phoneHome: document.getElementById('phone-home'),
-    healthFill: document.getElementById('health-fill'), healthText: document.getElementById('health-text'),
-    staminaFill: document.getElementById('stamina-fill'), staminaText: document.getElementById('stamina-text'),
-    hungerFill: document.getElementById('hunger-fill'), hungerText: document.getElementById('hunger-text'),
-    thirstFill: document.getElementById('thirst-fill'), thirstText: document.getElementById('thirst-text'),
-    bleedWarning: document.getElementById('bleed-warning'), bleedTimer: document.getElementById('bleed-timer'),
-    qteOverlay: document.getElementById('qte-overlay'), qteProgressFill: document.getElementById('qte-progress-fill'),
-    interactPrompt: document.getElementById('interact-prompt'), deathScreen: document.getElementById('death-screen'),
-    redVignette: document.getElementById('red-vignette'), eyelidTop: document.getElementById('eyelid-top'), eyelidBottom: document.getElementById('eyelid-bottom'),
-    badgesList: document.getElementById('badges-list'), badgesCountText: document.getElementById('badges-count-text'),
-    badgeToast: document.getElementById('badge-toast'), badgeToastIcon: document.getElementById('badge-toast-icon'), badgeToastName: document.getElementById('badge-toast-name'),
-    vendingModal: document.getElementById('vending-modal'), vendingItemsGrid: document.getElementById('vending-items-grid'), vendingBalance: document.getElementById('vending-balance')
+    phoneTopTime: document.getElementById('phone-top-time'),
+    appClockTime: document.getElementById('app-clock-time'),
+    appClockPhase: document.getElementById('app-clock-phase'),
+    weatherIcon: document.getElementById('weather-icon'),
+    weatherTemp: document.getElementById('weather-temp'),
+    weatherDesc: document.getElementById('weather-desc'),
+    weatherSky: document.getElementById('weather-sky'),
+    weatherWind: document.getElementById('weather-wind'),
+    forecastList: document.getElementById('forecast-list'),
+    phoneModal: document.getElementById('phone-modal'),
+    phoneHome: document.getElementById('phone-home'),
+    healthFill: document.getElementById('health-fill'),
+    healthText: document.getElementById('health-text'),
+    staminaFill: document.getElementById('stamina-fill'),
+    staminaText: document.getElementById('stamina-text'),
+    hungerFill: document.getElementById('hunger-fill'),
+    hungerText: document.getElementById('hunger-text'),
+    thirstFill: document.getElementById('thirst-fill'),
+    thirstText: document.getElementById('thirst-text'),
+    bleedWarning: document.getElementById('bleed-warning'),
+    bleedTimer: document.getElementById('bleed-timer'),
+    qteOverlay: document.getElementById('qte-overlay'),
+    qteProgressFill: document.getElementById('qte-progress-fill'),
+    interactPrompt: document.getElementById('interact-prompt'),
+    deathScreen: document.getElementById('death-screen'),
+    redVignette: document.getElementById('red-vignette'),
+    eyelidTop: document.getElementById('eyelid-top'),
+    eyelidBottom: document.getElementById('eyelid-bottom'),
+    badgesList: document.getElementById('badges-list'),
+    badgesCountText: document.getElementById('badges-count-text'),
+    badgeToast: document.getElementById('badge-toast'),
+    badgeToastIcon: document.getElementById('badge-toast-icon'),
+    badgeToastName: document.getElementById('badge-toast-name'),
+    vendingModal: document.getElementById('vending-modal'),
+    vendingItemsGrid: document.getElementById('vending-items-grid'),
+    vendingBalance: document.getElementById('vending-balance')
 };
 
-// Non-blocking status toast for Pregnancy Test & Vending feedback
-let statusNoticeTimer = null;
-const statusNoticeEl = document.createElement('div');
-Object.assign(statusNoticeEl.style, {
-    position: 'fixed', top: '22%', left: '50%', transform: 'translateX(-50%)',
-    background: 'rgba(15, 23, 42, 0.94)', border: '2px solid #38bdf8', color: '#f8fafc',
-    padding: '10px 20px', borderRadius: '12px', fontWeight: '800', fontSize: '15px',
-    display: 'none', zIndex: '55', boxShadow: '0 10px 28px rgba(0,0,0,0.6)', pointerEvents: 'none', textAlign: 'center'
-});
-document.body.appendChild(statusNoticeEl);
-
-function showGameNotice(msg, borderColor = '#38bdf8', duration = 3000) {
-    statusNoticeEl.textContent = msg;
-    statusNoticeEl.style.borderColor = borderColor;
-    statusNoticeEl.style.display = 'block';
-    clearTimeout(statusNoticeTimer);
-    statusNoticeTimer = setTimeout(() => { statusNoticeEl.style.display = 'none'; }, duration);
-}
-
-// Persistent Badges System (Saved to localStorage)
+// Persistent Badges System
 const BADGES_STORAGE_KEY = 'sandbox3d_unlocked_badges_v1';
 const BADGE_DEFS = [
     { id: 'crashed', name: 'crashed', icon: '🚗', desc: 'Die from a car crash' },
@@ -449,14 +723,16 @@ const BADGE_DEFS = [
     { id: 'certified_doctor', name: 'certified doctor', icon: '🩺', desc: 'Use a medkit or bandaid' },
     { id: 'clutch', name: 'clutch', icon: '⏱️', desc: 'Save yourself with less than 5 seconds left' },
     { id: 'frequent_flyer', name: 'frequent flyer', icon: '✈️', desc: 'Avoid a car crash' },
-    { id: 'false_alarm', name: 'false alarm', icon: '🧪', desc: 'Take the pregnancy test (Always Negative)' }
+    { id: 'false_alarm', name: 'false alarm', icon: '🧪', desc: 'Take a pregnancy test (always negative)' }
 ];
 
 let unlockedBadges = {};
 try {
     const saved = localStorage.getItem(BADGES_STORAGE_KEY);
     if (saved) unlockedBadges = JSON.parse(saved) || {};
-} catch (e) { unlockedBadges = {}; }
+} catch (e) {
+    unlockedBadges = {};
+}
 
 if (dom.badgeToast) {
     Object.assign(dom.badgeToast.style, {
@@ -520,17 +796,22 @@ const ITEM_META = {
     card: { icon: '💳', label: 'Card', stackable: false },
     medkit: { icon: '🧰', label: 'Medkit', stackable: false },
     bandaid: { icon: '🩹', label: 'Bandaid', stackable: true },
-    trash: { icon: '🗑️', label: 'Trash', stackable: true },
     spite: { icon: '🍾', label: 'Spite', stackable: true },
     water: { icon: '💧', label: 'Water', stackable: true },
     bignac: { icon: '🍔', label: 'Big Nac', stackable: true },
     chips: { icon: '🍟', label: 'Chips', stackable: true },
-    preg_test: { icon: '🧪', label: 'Test', stackable: false }
+    pregtest: { icon: '🧪', label: 'Test', stackable: true },
+    trash: { icon: '🗑️', label: 'Trash', stackable: true }
 };
 
 let hotbarSlots = Array(HOTBAR_SIZE).fill(null);
-let selectedSlot = 0, flashlightOn = false, phoneOpen = false, vendingOpen = false;
-let dragSourceSlot = null, dragMoved = false, suppressSlotClick = false;
+let selectedSlot = 0;
+let flashlightOn = false;
+let phoneOpen = false;
+let vendingOpen = false;
+let dragSourceSlot = null;
+let dragMoved = false;
+let suppressSlotClick = false;
 
 function initDefaultInventory() {
     hotbarSlots = Array(HOTBAR_SIZE).fill(null);
@@ -634,7 +915,8 @@ Object.assign(dragGhost.style, {
 });
 document.body.appendChild(dragGhost);
 
-let dragStartX = 0, dragStartY = 0;
+let dragStartX = 0;
+let dragStartY = 0;
 
 function beginHotbarDrag(idx, clientX, clientY) {
     if (!hotbarSlots[idx]) return;
@@ -690,46 +972,23 @@ window.addEventListener('touchend', e => {
     }
 });
 
-// Vending Machine Catalog & Modal UI
+// Vending Machine Catalog & Purchase Logic
 const VENDING_CATALOG = [
-    { type: 'spite', name: 'Spite (Green Bottle)', price: 2.00, icon: '🍾', desc: '+30 Thirst, +5 Stamina' },
-    { type: 'water', name: 'Water Bottle', price: 1.50, icon: '💧', desc: '+45 Thirst' },
-    { type: 'bignac', name: 'Big Nac', price: 4.50, icon: '🍔', desc: '+45 Hunger, +10 HP' },
-    { type: 'chips', name: 'Chips', price: 1.75, icon: '🍟', desc: '+20 Hunger, -5 Thirst' },
-    { type: 'medkit', name: 'Medkit', price: 6.00, icon: '🧰', desc: '+20 HP & Cures Bleed' },
-    { type: 'bandaid', name: 'Bandaid', price: 1.00, icon: '🩹', desc: '+5 HP or +2s Bleed' },
-    { type: 'preg_test', name: 'Pregnancy Test', price: 3.50, icon: '🧪', desc: 'Check status (Always Negative)' }
+    { id: 'spite', name: 'Spite', icon: '🍾', price: 2.00, desc: 'Green bottle (+30 Thirst, +5 Stamina)' },
+    { id: 'water', name: 'Water Bottle', icon: '💧', price: 1.50, desc: 'Crisp hydration (+45 Thirst)' },
+    { id: 'bignac', name: 'Big Nac', icon: '🍔', price: 4.50, desc: 'Double burger (+45 Hunger, +10 HP)' },
+    { id: 'chips', name: 'Chips', icon: '🍟', price: 1.75, desc: 'Salty crunch (+20 Hunger, -5 Thirst)' },
+    { id: 'medkit', name: 'Medkit', icon: '🧰', price: 8.00, desc: '+20 HP & cures non-kidney bleed' },
+    { id: 'bandaid', name: 'Bandaid', icon: '🩹', price: 1.50, desc: '+5 HP or +2s bleed time' },
+    { id: 'pregtest', name: 'Pregnancy Test', icon: '🧪', price: 6.00, desc: 'Take test to check status' }
 ];
 
-function getVendingModalEl() {
-    if (dom.vendingModal) return dom.vendingModal;
-    // Fallback dynamic creation if not yet in DOM
-    const modal = document.createElement('div');
-    modal.id = 'vending-modal';
-    modal.innerHTML = `
-        <div class="vending-card">
-            <div class="vending-header">
-                <span>🥤 Vending Machine</span>
-                <span id="vending-balance">$20.00</span>
-                <button id="vending-close-btn" type="button">✕</button>
-            </div>
-            <div id="vending-items-grid"></div>
-        </div>
-    `;
-    document.body.appendChild(modal);
-    dom.vendingModal = modal;
-    dom.vendingItemsGrid = document.getElementById('vending-items-grid');
-    dom.vendingBalance = document.getElementById('vending-balance');
-    document.getElementById('vending-close-btn').onclick = closeVendingModal;
-    return modal;
-}
-
 function openVendingModal() {
-    const modal = getVendingModalEl();
+    if (!dom.vendingModal) return;
     if (phoneOpen) togglePhone(false);
     vendingOpen = true;
     renderVendingUI();
-    modal.style.display = 'flex';
+    dom.vendingModal.style.display = 'flex';
 }
 
 window.closeVendingModal = function() {
@@ -739,7 +998,7 @@ window.closeVendingModal = function() {
 
 function renderVendingUI() {
     if (!dom.vendingItemsGrid || !dom.vendingBalance) return;
-    dom.vendingBalance.textContent = `Balance: $${player.balance.toFixed(2)}`;
+    dom.vendingBalance.textContent = `$${player.balance.toFixed(2)}`;
     dom.vendingItemsGrid.innerHTML = VENDING_CATALOG.map(item => {
         const canAfford = player.balance >= item.price;
         return `
@@ -751,7 +1010,7 @@ function renderVendingUI() {
                         <div class="vending-item-desc">${item.desc}</div>
                     </div>
                 </div>
-                <button class="vending-buy-btn" ${canAfford ? '' : 'disabled'} onclick="buyVendingItem('${item.type}')">
+                <button class="vending-buy-btn" type="button" ${canAfford ? '' : 'disabled'} onclick="buyVendingItem('${item.id}')">
                     $${item.price.toFixed(2)}
                 </button>
             </div>
@@ -759,25 +1018,29 @@ function renderVendingUI() {
     }).join('');
 }
 
-window.buyVendingItem = function(type) {
-    const entry = VENDING_CATALOG.find(i => i.type === type);
-    if (!entry) return;
-    if (player.balance < entry.price) {
-        showGameNotice('Not enough money on your card!', '#ef4444', 2200);
+window.buyVendingItem = function(itemId) {
+    const item = VENDING_CATALOG.find(i => i.id === itemId);
+    if (!item) return;
+    if (player.balance < item.price) {
+        showStatusToast('Insufficient card balance!', '#ef4444');
         return;
     }
-    const slotIdx = addItemToInventory(type, 1);
+    if (item.id === 'medkit' && getTotalItemCount('medkit') > 0) {
+        showStatusToast('You already have a Medkit!', '#f59e0b');
+        return;
+    }
+    const slotIdx = addItemToInventory(item.id, 1);
     if (slotIdx === false) {
-        showGameNotice('Hotbar is full!', '#f59e0b', 2200);
+        showStatusToast('Inventory full!', '#ef4444');
         return;
     }
-    addWalletTransaction(-entry.price, `Vending: ${entry.name}`);
+    addWalletTransaction(-item.price, `Vending: ${item.name}`);
     selectHotbarSlot(slotIdx);
     renderVendingUI();
-    showGameNotice(`Purchased ${entry.name}!`, '#22c55e', 1800);
+    showStatusToast(`Bought ${item.name} (-$${item.price.toFixed(2)})`, '#22c55e');
 };
 
-// Inject Wallet App Icon & Screen into Phone Modal
+// Wallet App Injection into Phone Modal
 const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
 (function buildWalletApp() {
     if (!dom.phoneHome || !dom.phoneModal) return;
@@ -793,7 +1056,7 @@ const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
     walletView.className = 'app-view';
     walletView.innerHTML = `
         <div class="app-header">
-            <button class="app-back-btn" onclick="goHome()">‹ Home</button>
+            <button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button>
             <span style="font-weight:700;font-size:13px;">Wallet</span>
             <span style="width:44px;"></span>
         </div>
@@ -833,14 +1096,18 @@ function addWalletTransaction(amount, reason) {
     renderWalletUI();
 }
 
-function addWalletPayout(amount, reason) {
-    addWalletTransaction(amount, reason);
-}
-
-const COL_DAY = new THREE.Color(0x7dd3fc), COL_DUSK = new THREE.Color(0xf97316), COL_NIGHT = new THREE.Color(0x060b19), COL_DAWN = new THREE.Color(0xfb7185), COL_STORM = new THREE.Color(0x1e293b), COL_WHITE = new THREE.Color(0xffffff);
-const skyTarget = new THREE.Color(), lightCol = new THREE.Color();
+// Sky, Lighting & Weather UI Updates
+const COL_DAY = new THREE.Color(0x7dd3fc);
+const COL_DUSK = new THREE.Color(0xf97316);
+const COL_NIGHT = new THREE.Color(0x060b19);
+const COL_DAWN = new THREE.Color(0xfb7185);
+const COL_STORM = new THREE.Color(0x1e293b);
+const COL_WHITE = new THREE.Color(0xffffff);
+const skyTarget = new THREE.Color();
+const lightCol = new THREE.Color();
 
 function renderWeatherUI() {
+    if (!dom.weatherTemp) return;
     let temp = (currentPhaseName === 'Day' ? 74 : (currentPhaseName === 'Night' ? 54 : 62)) - (currentWeather === 'Rain' ? 7 : (currentWeather === 'Thunder' ? 11 : 0));
     dom.weatherTemp.textContent = `${temp}°F`;
     dom.weatherIcon.textContent = currentWeather === 'Clear' ? (currentPhaseName === 'Night' ? '🌙' : '☀️') : (currentWeather === 'Rain' ? '🌧️' : '⛈️');
@@ -848,42 +1115,90 @@ function renderWeatherUI() {
     dom.weatherSky.textContent = currentWeather === 'Clear' ? 'Clear' : 'Overcast';
     dom.weatherWind.textContent = currentWeather === 'Thunder' ? '24 mph NNW' : '8 mph W';
     const icons = { Clear: '☀️', Rain: '🌧️', Thunder: '⛈️' };
-    dom.forecastList.innerHTML = sevenDayForecast.map((e, i) => `<div class="forecast-row"><span style="color:#e2e8f0;width:74px;">${i === 0 ? 'Today' : `${WEEK_DAYS[(currentDayNumber + i) % 7]} (D${currentDayNumber + i})`}</span><span>${icons[e.weather]} ${e.weather}</span><span style="font-weight:600;color:#38bdf8">${e.high}° / <span style="color:#94a3b8">${e.low}°</span></span></div>`).join('');
+    dom.forecastList.innerHTML = sevenDayForecast.map((e, i) => `
+        <div class="forecast-row">
+            <span style="color:#e2e8f0;width:74px;">${i === 0 ? 'Today' : `${WEEK_DAYS[(currentDayNumber + i) % 7]} (D${currentDayNumber + i})`}</span>
+            <span>${icons[e.weather]} ${e.weather}</span>
+            <span style="font-weight:600;color:#38bdf8">${e.high}° / <span style="color:#94a3b8">${e.low}°</span></span>
+        </div>
+    `).join('');
 }
 
 function updateDayNightCycle(dt) {
     cycleElapsed += dt;
     if (cycleElapsed >= TOTAL_CYCLE) {
-        cycleElapsed %= TOTAL_CYCLE; currentDayNumber++;
+        cycleElapsed %= TOTAL_CYCLE;
+        currentDayNumber++;
         sevenDayForecast.shift();
-        const w = genWeather(), high = w === 'Clear' ? 75 : 63;
+        const w = genWeather();
+        const high = w === 'Clear' ? 75 : 63;
         sevenDayForecast.push({ weather: w, high, low: high - 16 });
         currentWeather = sevenDayForecast[0].weather;
         if (typeof setRainVisible === 'function') setRainVisible(currentWeather !== 'Clear');
         renderWeatherUI();
     }
+
     let ang = 0, sInt = 1.15, aInt = 0.5, hrs = 6, stars = 0;
     if (cycleElapsed < 660) {
-        currentPhaseName = "Day"; const t = cycleElapsed / 660; ang = t * Math.PI; hrs = 6 + t * 12;
-        skyTarget.copy(COL_DAY); lightCol.setHex(0xfffbeb);
+        currentPhaseName = "Day";
+        const t = cycleElapsed / 660;
+        ang = t * Math.PI;
+        hrs = 6 + t * 12;
+        skyTarget.copy(COL_DAY);
+        lightCol.setHex(0xfffbeb);
     } else if (cycleElapsed < 720) {
-        currentPhaseName = "Dusk"; const t = (cycleElapsed - 660) / 60; ang = Math.PI + t * 0.18; hrs = 18 + t * 1.5;
-        skyTarget.lerpColors(COL_DUSK, COL_NIGHT, t); lightCol.setHex(0xfb923c); sInt = 0.4; aInt = 0.2; stars = t * 0.9;
+        currentPhaseName = "Dusk";
+        const t = (cycleElapsed - 660) / 60;
+        ang = Math.PI + t * 0.18;
+        hrs = 18 + t * 1.5;
+        skyTarget.lerpColors(COL_DUSK, COL_NIGHT, t);
+        lightCol.setHex(0xfb923c);
+        sInt = 0.4;
+        aInt = 0.2;
+        stars = t * 0.9;
     } else if (cycleElapsed < 1140) {
-        currentPhaseName = "Night"; const t = (cycleElapsed - 720) / 420; ang = Math.PI + 0.18 + t * 2.78; hrs = (19.5 + t * 9) % 24;
-        skyTarget.copy(COL_NIGHT); lightCol.setHex(0x3b82f6); sInt = 0.25; aInt = 0.14; stars = 0.95;
+        currentPhaseName = "Night";
+        const t = (cycleElapsed - 720) / 420;
+        ang = Math.PI + 0.18 + t * 2.78;
+        hrs = (19.5 + t * 9) % 24;
+        skyTarget.copy(COL_NIGHT);
+        lightCol.setHex(0x3b82f6);
+        sInt = 0.25;
+        aInt = 0.14;
+        stars = 0.95;
     } else {
-        currentPhaseName = "Dawn"; const t = (cycleElapsed - 1140) / 60; ang = 6.1 + t * 0.18; hrs = 4.5 + t * 1.5;
-        skyTarget.lerpColors(COL_NIGHT, COL_DAWN, t); lightCol.setHex(0xfb923c); sInt = 0.6; aInt = 0.3; stars = (1 - t) * 0.9;
+        currentPhaseName = "Dawn";
+        const t = (cycleElapsed - 1140) / 60;
+        ang = 6.1 + t * 0.18;
+        hrs = 4.5 + t * 1.5;
+        skyTarget.lerpColors(COL_NIGHT, COL_DAWN, t);
+        lightCol.setHex(0xfb923c);
+        sInt = 0.6;
+        aInt = 0.3;
+        stars = (1 - t) * 0.9;
     }
-    if (currentWeather !== 'Clear') { skyTarget.lerp(COL_STORM, 0.78); sInt *= 0.45; stars *= 0.1; }
-    if (lightningFlashIntensity > 0) skyTarget.lerp(COL_WHITE, Math.min(1, lightningFlashIntensity * 0.6));
+
+    let fogDensity = 0.011;
+    if (currentWeather !== 'Clear') {
+        skyTarget.lerp(COL_STORM, 0.78);
+        sInt *= 0.45;
+        stars *= 0.1;
+        fogDensity = 0.015;
+    }
+    if (lightningFlashIntensity > 0) {
+        skyTarget.lerp(COL_WHITE, Math.min(1, lightningFlashIntensity * 0.6));
+    }
 
     if (typeof updateSkyAndSunVisuals === 'function') {
         updateSkyAndSunVisuals({
-            skyTarget, lightCol, sInt, aInt, stars, ang,
+            skyTarget,
+            lightCol,
+            sInt,
+            aInt,
+            stars,
+            ang,
             isClear: currentWeather === 'Clear',
-            fogDensity: currentWeather !== 'Clear' ? 0.015 : 0.011,
+            fogDensity,
             playerX: player.position.x,
             playerZ: player.position.z
         });
@@ -892,17 +1207,28 @@ function updateDayNightCycle(dt) {
     const sec = Math.floor(hrs * 3600);
     if (sec !== lastDisplayedSecond) {
         lastDisplayedSecond = sec;
-        const h24 = Math.floor(hrs), m = Math.floor((hrs - h24) * 60), h12 = h24 % 12 || 12;
+        const h24 = Math.floor(hrs);
+        const m = Math.floor((hrs - h24) * 60);
+        const h12 = h24 % 12 || 12;
         const tStr = `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h24 >= 12 ? 'PM' : 'AM'}`;
-        dom.phoneTopTime.textContent = dom.appClockTime.textContent = tStr;
+        if (dom.phoneTopTime) dom.phoneTopTime.textContent = tStr;
+        if (dom.appClockTime) dom.appClockTime.textContent = tStr;
     }
-    if (currentPhaseName !== lastPhaseName) { lastPhaseName = currentPhaseName; dom.appClockPhase.textContent = `Day ${currentDayNumber} • ${currentPhaseName}`; renderWeatherUI(); }
+    if (currentPhaseName !== lastPhaseName) {
+        lastPhaseName = currentPhaseName;
+        if (dom.appClockPhase) dom.appClockPhase.textContent = `Day ${currentDayNumber} • ${currentPhaseName}`;
+        renderWeatherUI();
+    }
 }
 
-// Flashlight & Phone
+// Flashlight & Phone Controls
 const flashLight = new THREE.SpotLight(0xfff9db, 0, 55, Math.PI / 5.5, 0.35, 1.1);
-camera.add(flashLight); flashLight.position.set(0.25, -0.2, -0.2);
-const flashTarget = new THREE.Object3D(); flashTarget.position.set(0, 0, -10); camera.add(flashTarget); flashLight.target = flashTarget;
+camera.add(flashLight);
+flashLight.position.set(0.25, -0.2, -0.2);
+const flashTarget = new THREE.Object3D();
+flashTarget.position.set(0, 0, -10);
+camera.add(flashTarget);
+flashLight.target = flashTarget;
 scene.add(camera);
 
 function selectHotbarSlot(i) {
@@ -912,8 +1238,19 @@ function selectHotbarSlot(i) {
     togglePhone(held?.type === 'phone');
     renderHotbarUI();
 }
-function toggleFlashlight() { flashlightOn = !flashlightOn; flashLight.intensity = flashlightOn ? 2.8 : 0; renderHotbarUI(); }
-function togglePhone(f) { phoneOpen = typeof f === 'boolean' ? f : !phoneOpen; dom.phoneModal.style.display = phoneOpen ? 'flex' : 'none'; renderHotbarUI(); }
+
+function toggleFlashlight() {
+    flashlightOn = !flashlightOn;
+    flashLight.intensity = flashlightOn ? 2.8 : 0;
+    renderHotbarUI();
+}
+
+function togglePhone(f) {
+    phoneOpen = typeof f === 'boolean' ? f : !phoneOpen;
+    if (phoneOpen && vendingOpen) closeVendingModal();
+    if (dom.phoneModal) dom.phoneModal.style.display = phoneOpen ? 'flex' : 'none';
+    renderHotbarUI();
+}
 
 function activateHeldItem() {
     const held = getHeldItem();
@@ -922,12 +1259,15 @@ function activateHeldItem() {
     else if (held.type === 'phone') togglePhone();
     else if (held.type === 'medkit') useMedkit();
     else if (held.type === 'bandaid') useBandaid();
-    else if (held.type === 'card') { togglePhone(true); window.openApp('wallet'); }
     else if (held.type === 'spite') useSpite();
     else if (held.type === 'water') useWaterBottle();
     else if (held.type === 'bignac') useBigNac();
     else if (held.type === 'chips') useChips();
-    else if (held.type === 'preg_test') usePregnancyTest();
+    else if (held.type === 'pregtest') usePregnancyTest();
+    else if (held.type === 'card') {
+        togglePhone(true);
+        window.openApp('wallet');
+    }
 }
 
 slots.forEach((el, idx) => {
@@ -949,25 +1289,50 @@ slots.forEach((el, idx) => {
 });
 
 window.openApp = (n) => {
-    dom.phoneHome.style.display = 'none';
+    if (dom.phoneHome) dom.phoneHome.style.display = 'none';
     document.querySelectorAll('.app-view').forEach(v => v.style.display = 'none');
-    document.getElementById(`app-${n}`).style.display = 'flex';
+    const targetApp = document.getElementById(`app-${n}`);
+    if (targetApp) targetApp.style.display = 'flex';
     if (n === 'wallet') renderWalletUI();
     if (n === 'badges') renderBadgesUI();
 };
-window.goHome = () => { document.querySelectorAll('.app-view').forEach(v => v.style.display = 'none'); dom.phoneHome.style.display = 'grid'; };
+
+window.goHome = () => {
+    document.querySelectorAll('.app-view').forEach(v => v.style.display = 'none');
+    if (dom.phoneHome) dom.phoneHome.style.display = 'grid';
+};
 
 // Player State (Includes Slow-Draining Hunger & Thirst)
 const player = {
-    position: new THREE.Vector3(-8, 1.66, 0), velocity: new THREE.Vector3(), yaw: 0, pitch: 0,
-    radius: 0.38, standingHeight: 1.66, crouchHeight: 0.98, currentHeight: 1.66, groundY: 0,
-    isGrounded: true, isCrouching: false,
-    health: 100, maxHealth: 100,
-    stamina: 100, maxStamina: 100,
-    hunger: 100, maxHunger: 100,
-    thirst: 100, maxThirst: 100,
-    staminaRegenDelay: 0, bleeding: false, bleedRemaining: 0, bleedTotal: 45.0, bleedCause: null,
-    kidneyRemoved: false, isDead: false, activeBandaidTimer: 0, damageFlash: 0, balance: 20.00
+    position: new THREE.Vector3(-8, 1.66, 0),
+    velocity: new THREE.Vector3(),
+    yaw: 0,
+    pitch: 0,
+    radius: 0.38,
+    standingHeight: 1.66,
+    crouchHeight: 0.98,
+    currentHeight: 1.66,
+    groundY: 0,
+    isGrounded: true,
+    isCrouching: false,
+    health: 100,
+    maxHealth: 100,
+    stamina: 100,
+    maxStamina: 100,
+    hunger: 100,
+    maxHunger: 100,
+    thirst: 100,
+    maxThirst: 100,
+    staminaRegenDelay: 0,
+    bleeding: false,
+    bleedRemaining: 0,
+    bleedTotal: 45.0,
+    bleedCause: null,
+    kidneyRemoved: false,
+    isDead: false,
+    activeBandaidTimer: 0,
+    damageFlash: 0,
+    balance: 20.00
 };
 
 function triggerPlayerDeath(cause = null) {
@@ -976,115 +1341,209 @@ function triggerPlayerDeath(cause = null) {
     else if (player.kidneyRemoved) unlockBadge('botched_operation');
     else if (cause === 'car' || player.bleedCause === 'car') unlockBadge('crashed');
 
-    player.health = 0; player.isDead = true; player.bleeding = false; player.bleedCause = null; player.activeBandaidTimer = 0;
-    directStrikeState.pending = false; ozoneWarningEl.style.display = 'none';
+    player.health = 0;
+    player.isDead = true;
+    player.bleeding = false;
+    player.bleedCause = null;
+    player.activeBandaidTimer = 0;
+    directStrikeState.pending = false;
+    ozoneWarningEl.style.display = 'none';
     closeVendingModal();
-    dom.interactPrompt.style.display = 'none'; dom.bleedWarning.style.display = 'none';
-    dom.redVignette.style.opacity = '0.85'; dom.eyelidTop.style.height = '50vh'; dom.eyelidBottom.style.height = '50vh';
-    dom.deathScreen.style.display = 'flex';
+    if (dom.interactPrompt) dom.interactPrompt.style.display = 'none';
+    if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
+    if (dom.redVignette) dom.redVignette.style.opacity = '0.85';
+    if (dom.eyelidTop) dom.eyelidTop.style.height = '50vh';
+    if (dom.eyelidBottom) dom.eyelidBottom.style.height = '50vh';
+    if (dom.deathScreen) dom.deathScreen.style.display = 'flex';
 }
 
 // Rebirth Cutscene
-const rebirthAnim = { active: false, timer: 0, duration: 2.3, burstSpawned: false, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
+const rebirthAnim = {
+    active: false, timer: 0, duration: 2.3, burstSpawned: false,
+    camPos: new THREE.Vector3(), camLook: new THREE.Vector3()
+};
 
 window.rebirthPlayer = function() {
     Object.assign(player, {
-        health: 100, stamina: 100, hunger: 100, thirst: 100,
-        staminaRegenDelay: 0, bleeding: false, bleedRemaining: 0, bleedTotal: 45.0,
-        bleedCause: null, kidneyRemoved: false, isDead: false, activeBandaidTimer: 0,
-        damageFlash: 0, isCrouching: false
+        health: 100,
+        stamina: 100,
+        hunger: 100,
+        thirst: 100,
+        staminaRegenDelay: 0,
+        bleeding: false,
+        bleedRemaining: 0,
+        bleedTotal: 45.0,
+        bleedCause: null,
+        kidneyRemoved: false,
+        isDead: false,
+        activeBandaidTimer: 0,
+        damageFlash: 0,
+        isCrouching: false
     });
-    player.position.set(GRAVE_POS.x, 1.66, GRAVE_POS.z + 0.15); player.yaw = Math.PI; player.pitch = 0; player.velocity.set(0, 0, 0);
+    player.position.set(_gravePos.x, 1.66, _gravePos.z + 0.15);
+    player.yaw = Math.PI;
+    player.pitch = 0;
+    player.velocity.set(0, 0, 0);
+
     initDefaultInventory();
     selectHotbarSlot(0);
-    dom.bleedWarning.style.display = 'none'; dom.deathScreen.style.display = 'none'; dom.redVignette.style.opacity = '0';
-    endCarEvent(); lightningAnim.active = false; closeVendingModal();
-    rebirthAnim.active = true; rebirthAnim.timer = 0; rebirthAnim.burstSpawned = false;
-    setLayerRec(rig.pelvis, 0); setLayerRec(rig.headGroup, 0); rig.headGroup.visible = true;
+    closeVendingModal();
+    if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
+    if (dom.deathScreen) dom.deathScreen.style.display = 'none';
+    if (dom.redVignette) dom.redVignette.style.opacity = '0';
+    endCarEvent();
+    lightningAnim.active = false;
+    rebirthAnim.active = true;
+    rebirthAnim.timer = 0;
+    rebirthAnim.burstSpawned = false;
+    setLayerRec(rig.pelvis, 0);
+    setLayerRec(rig.headGroup, 0);
+    rig.headGroup.visible = true;
 };
 
 function updateRebirthAnimation(dt) {
     if (!rebirthAnim.active) return;
     rebirthAnim.timer += dt;
-    const t = rebirthAnim.timer, openF = Math.max(0, 1 - t / 0.65);
-    dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${openF * 50}vh`;
-    rebirthAnim.camPos.set(GRAVE_POS.x - 3.6, 2.35, GRAVE_POS.z + 3.8); rebirthAnim.camLook.set(GRAVE_POS.x, 0.95, GRAVE_POS.z - 0.1);
-    camera.position.lerp(rebirthAnim.camPos, Math.min(1, 10 * dt)); camera.lookAt(rebirthAnim.camLook);
+    const t = rebirthAnim.timer;
+    const openF = Math.max(0, 1 - t / 0.65);
+    if (dom.eyelidTop && dom.eyelidBottom) {
+        dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${openF * 50}vh`;
+    }
+    rebirthAnim.camPos.set(_gravePos.x - 3.6, 2.35, _gravePos.z + 3.8);
+    rebirthAnim.camLook.set(_gravePos.x, 0.95, _gravePos.z - 0.1);
+    camera.position.lerp(rebirthAnim.camPos, Math.min(1, 10 * dt));
+    camera.lookAt(rebirthAnim.camLook);
+
     if (t >= 1.35) {
-        if (!rebirthAnim.burstSpawned && typeof spawnDirtBurst === 'function') { rebirthAnim.burstSpawned = true; spawnDirtBurst(); }
-        player.position.z = THREE.MathUtils.lerp(GRAVE_POS.z + 0.15, GRAVE_POS.z + 1.55, Math.min(1, (t - 1.35) / 0.95));
+        if (!rebirthAnim.burstSpawned) {
+            rebirthAnim.burstSpawned = true;
+            if (typeof spawnDirtBurst === 'function') spawnDirtBurst();
+        }
+        player.position.z = THREE.MathUtils.lerp(_gravePos.z + 0.15, _gravePos.z + 1.55, Math.min(1, (t - 1.35) / 0.95));
     }
     if (t >= rebirthAnim.duration) {
-        rebirthAnim.active = false; dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
-        rig.headGroup.visible = false; setLayerRec(rig.headGroup, 1); lastBodyLayer = -1; lastHeadVisible = false;
+        rebirthAnim.active = false;
+        if (dom.eyelidTop && dom.eyelidBottom) {
+            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        }
+        rig.headGroup.visible = false;
+        setLayerRec(rig.headGroup, 1);
+        lastBodyLayer = -1;
+        lastHeadVisible = false;
     }
 }
 
-// Crosswalk QTE & Car Event (carGroup managed in map.js)
-const carEvent = { active: false, phase: 'none', progress: 22, carZ: -45, laneX: 0, dodgeSide: 1, dodgeStartX: 0, dodgeTargetX: 6, animTimer: 0, cooldown: 0, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
-const isOnCrosswalk = (z) => CROSSWALK_Z.some(cz => Math.abs(z - cz) <= CROSSWALK_HALF_DEPTH);
+// Crosswalk QTE & Car Event
+const carEvent = {
+    active: false, phase: 'none', progress: 22, carZ: -45, laneX: 0,
+    dodgeSide: 1, dodgeStartX: 0, dodgeTargetX: 6, animTimer: 0, cooldown: 0,
+    camPos: new THREE.Vector3(), camLook: new THREE.Vector3()
+};
+const isOnCrosswalk = (z) => _crosswalkZ.some(cz => Math.abs(z - cz) <= _crosswalkHalfDepth);
 
 function triggerCarEvent() {
-    Object.assign(carEvent, { active: true, phase: 'qte', progress: 24, laneX: player.position.x, carZ: player.position.z - 46, dodgeSide: player.position.x >= 0 ? 1 : -1, dodgeStartX: player.position.x, animTimer: 0 });
+    Object.assign(carEvent, {
+        active: true,
+        phase: 'qte',
+        progress: 24,
+        laneX: player.position.x,
+        carZ: player.position.z - 46,
+        dodgeSide: player.position.x >= 0 ? 1 : -1,
+        dodgeStartX: player.position.x,
+        animTimer: 0
+    });
     carEvent.dodgeTargetX = carEvent.dodgeSide * 6.0;
     if (typeof spawnCarOnRoad === 'function') spawnCarOnRoad(carEvent.laneX, carEvent.carZ);
     if (phoneOpen) togglePhone(false);
     closeVendingModal();
     player.isCrouching = false;
-    setLayerRec(rig.pelvis, 0); setLayerRec(rig.headGroup, 0); rig.headGroup.visible = true;
-    dom.qteOverlay.style.display = 'flex'; dom.qteProgressFill.style.width = '24%';
+    setLayerRec(rig.pelvis, 0);
+    setLayerRec(rig.headGroup, 0);
+    rig.headGroup.visible = true;
+    if (dom.qteOverlay) dom.qteOverlay.style.display = 'flex';
+    if (dom.qteProgressFill) dom.qteProgressFill.style.width = '24%';
 }
 
 function mashQTE() {
     if (!carEvent.active || carEvent.phase !== 'qte') return;
     carEvent.progress = Math.min(100, carEvent.progress + 15);
-    dom.qteProgressFill.style.width = `${carEvent.progress}%`;
+    if (dom.qteProgressFill) dom.qteProgressFill.style.width = `${carEvent.progress}%`;
     if (carEvent.progress >= 100) {
         unlockBadge('frequent_flyer');
         carEvent.phase = 'dodge_anim';
         carEvent.animTimer = 0;
-        dom.qteOverlay.style.display = 'none';
+        if (dom.qteOverlay) dom.qteOverlay.style.display = 'none';
     }
 }
-document.getElementById('qte-mash-btn').addEventListener('mousedown', e => { e.stopPropagation(); mashQTE(); });
-document.getElementById('qte-mash-btn').addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); mashQTE(); });
+const qteBtn = document.getElementById('qte-mash-btn');
+if (qteBtn) {
+    qteBtn.addEventListener('mousedown', e => { e.stopPropagation(); mashQTE(); });
+    qteBtn.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); mashQTE(); });
+}
 
 function endCarEvent() {
-    carEvent.active = false; carEvent.phase = 'none'; carEvent.cooldown = 3.0;
+    carEvent.active = false;
+    carEvent.phase = 'none';
     if (typeof hideCarOnRoad === 'function') hideCarOnRoad();
-    if (!rebirthAnim.active && !lightningAnim.active) { rig.headGroup.visible = false; setLayerRec(rig.headGroup, 1); lastBodyLayer = -1; lastHeadVisible = false; }
+    carEvent.cooldown = 3.0;
+    if (!rebirthAnim.active && !lightningAnim.active) {
+        rig.headGroup.visible = false;
+        setLayerRec(rig.headGroup, 1);
+        lastBodyLayer = -1;
+        lastHeadVisible = false;
+    }
 }
 
 function updateCarEvent(dt) {
     if (carEvent.cooldown > 0) carEvent.cooldown -= dt;
     if (!carEvent.active) {
-        if (!player.isDead && !rebirthAnim.active && !lightningAnim.active && carEvent.cooldown <= 0 && Math.abs(player.position.x) < 4.4 && !isOnCrosswalk(player.position.z)) triggerCarEvent();
+        if (!player.isDead && !rebirthAnim.active && !lightningAnim.active && carEvent.cooldown <= 0 && Math.abs(player.position.x) < 4.4 && !isOnCrosswalk(player.position.z)) {
+            triggerCarEvent();
+        }
         return;
     }
     const p = player.position;
-    carEvent.camPos.set(p.x + carEvent.dodgeSide * 6.5, 3.2, p.z + 5.5); carEvent.camLook.set(p.x * 0.5, 1.1, p.z - 2.0);
-    camera.position.lerp(carEvent.camPos, Math.min(1, 10 * dt)); camera.lookAt(carEvent.camLook);
+    carEvent.camPos.set(p.x + carEvent.dodgeSide * 6.5, 3.2, p.z + 5.5);
+    carEvent.camLook.set(p.x * 0.5, 1.1, p.z - 2.0);
+    camera.position.lerp(carEvent.camPos, Math.min(1, 10 * dt));
+    camera.lookAt(carEvent.camLook);
 
     if (carEvent.phase === 'qte') {
         carEvent.carZ += 30 * dt;
         if (typeof updateCarPosition === 'function') updateCarPosition(carEvent.laneX, carEvent.carZ);
-        carEvent.progress = Math.max(0, carEvent.progress - 22 * dt); dom.qteProgressFill.style.width = `${carEvent.progress}%`;
+        carEvent.progress = Math.max(0, carEvent.progress - 22 * dt);
+        if (dom.qteProgressFill) dom.qteProgressFill.style.width = `${carEvent.progress}%`;
         if (carEvent.carZ >= p.z - 2.2) {
-            carEvent.phase = 'hit_anim'; carEvent.animTimer = 0; dom.qteOverlay.style.display = 'none';
-            player.health = Math.max(5, player.health - 30); player.bleeding = true; player.bleedCause = 'car'; player.bleedTotal = 45.0; player.bleedRemaining = 45.0; player.damageFlash = 1.0;
+            carEvent.phase = 'hit_anim';
+            carEvent.animTimer = 0;
+            if (dom.qteOverlay) dom.qteOverlay.style.display = 'none';
+            player.health = Math.max(5, player.health - 30);
+            player.bleeding = true;
+            player.bleedCause = 'car';
+            player.bleedTotal = 45.0;
+            player.bleedRemaining = 45.0;
+            player.damageFlash = 1.0;
         }
     } else if (carEvent.phase === 'dodge_anim') {
         const t = Math.min(1, (carEvent.animTimer += dt) / 0.85);
-        p.x = THREE.MathUtils.lerp(carEvent.dodgeStartX, carEvent.dodgeTargetX, t); p.y = Math.sin(t * Math.PI) * 1.1 + player.standingHeight;
+        p.x = THREE.MathUtils.lerp(carEvent.dodgeStartX, carEvent.dodgeTargetX, t);
+        p.y = Math.sin(t * Math.PI) * 1.1 + player.standingHeight;
         carEvent.carZ += 46 * dt;
         if (typeof updateCarPosition === 'function') updateCarPosition(carEvent.laneX, carEvent.carZ);
-        if (t >= 1) { p.y = 0.14 + player.standingHeight; endCarEvent(); }
+        if (t >= 1) {
+            p.y = 0.14 + player.standingHeight;
+            endCarEvent();
+        }
     } else if (carEvent.phase === 'hit_anim') {
         const t = Math.min(1, (carEvent.animTimer += dt) / 1.1);
-        p.x = THREE.MathUtils.lerp(carEvent.dodgeStartX, carEvent.dodgeSide * 6.8, t); p.z += 4.5 * dt;
+        p.x = THREE.MathUtils.lerp(carEvent.dodgeStartX, carEvent.dodgeSide * 6.8, t);
+        p.z += 4.5 * dt;
         carEvent.carZ += 44 * dt;
         if (typeof updateCarPosition === 'function') updateCarPosition(carEvent.laneX, carEvent.carZ);
-        if (t >= 1) { p.y = 0.14 + player.standingHeight; endCarEvent(); }
+        if (t >= 1) {
+            p.y = 0.14 + player.standingHeight;
+            endCarEvent();
+        }
     }
 }
 
@@ -1103,9 +1562,11 @@ function useMedkit() {
         player.bleeding = false;
         player.bleedCause = null;
         player.bleedRemaining = 0;
-        dom.bleedWarning.style.display = 'none';
-        dom.redVignette.style.opacity = '0';
-        dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
+        if (dom.redVignette) dom.redVignette.style.opacity = '0';
+        if (dom.eyelidTop && dom.eyelidBottom) {
+            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        }
     }
 }
 
@@ -1130,137 +1591,141 @@ function useBandaid() {
 
 function useSpite() {
     const held = getHeldItem();
-    if (!held || held.type !== 'spite') return;
+    if (!held || held.type !== 'spite' || held.count <= 0) return;
     consumeItemAtSlot(selectedSlot, 1);
     player.thirst = Math.min(player.maxThirst, player.thirst + 30);
     player.stamina = Math.min(player.maxStamina, player.stamina + 5);
-    showGameNotice('Drank Spite (+30 Thirst)', '#22c55e', 1800);
+    showStatusToast('Drank Spite (+30 Thirst, +5 Stamina)', '#22c55e');
 }
 
 function useWaterBottle() {
     const held = getHeldItem();
-    if (!held || held.type !== 'water') return;
+    if (!held || held.type !== 'water' || held.count <= 0) return;
     consumeItemAtSlot(selectedSlot, 1);
     player.thirst = Math.min(player.maxThirst, player.thirst + 45);
-    showGameNotice('Drank Water Bottle (+45 Thirst)', '#38bdf8', 1800);
+    showStatusToast('Drank Water Bottle (+45 Thirst)', '#38bdf8');
 }
 
 function useBigNac() {
     const held = getHeldItem();
-    if (!held || held.type !== 'bignac') return;
+    if (!held || held.type !== 'bignac' || held.count <= 0) return;
     consumeItemAtSlot(selectedSlot, 1);
     player.hunger = Math.min(player.maxHunger, player.hunger + 45);
     player.health = Math.min(player.maxHealth, player.health + 10);
-    showGameNotice('Ate Big Nac (+45 Hunger, +10 HP)', '#f59e0b', 1800);
+    showStatusToast('Ate Big Nac (+45 Hunger, +10 HP)', '#f59e0b');
 }
 
 function useChips() {
     const held = getHeldItem();
-    if (!held || held.type !== 'chips') return;
+    if (!held || held.type !== 'chips' || held.count <= 0) return;
     consumeItemAtSlot(selectedSlot, 1);
     player.hunger = Math.min(player.maxHunger, player.hunger + 20);
     player.thirst = Math.max(0, player.thirst - 5);
-    showGameNotice('Ate Chips (+20 Hunger, -5 Thirst)', '#f87171', 1800);
+    showStatusToast('Ate Chips (+20 Hunger, -5 Thirst)', '#f59e0b');
 }
 
 function usePregnancyTest() {
     const held = getHeldItem();
-    if (!held || held.type !== 'preg_test') return;
+    if (!held || held.type !== 'pregtest' || held.count <= 0) return;
     consumeItemAtSlot(selectedSlot, 1);
     unlockBadge('false_alarm');
-    showGameNotice('🧪 Pregnancy Test Result: NEGATIVE (1 Line)', '#f472b6', 3500);
+    showStatusToast('🧪 Pregnancy Test Result: NEGATIVE (1 Line)', '#f472b6');
 }
 
 function updateVitalsAndProps(dt) {
-    // Active bandaid countdown
+    // Slow-draining Hunger & Thirst bars
+    if (!player.isDead && !rebirthAnim.active) {
+        player.hunger = Math.max(0, player.hunger - 0.12 * dt);
+        player.thirst = Math.max(0, player.thirst - 0.18 * dt);
+
+        if (player.hunger <= 0 || player.thirst <= 0) {
+            player.health = Math.max(0, player.health - 1.2 * dt);
+            if (player.health <= 0) {
+                triggerPlayerDeath('starvation');
+                return;
+            }
+        }
+    }
+
     if (player.activeBandaidTimer > 0 && !player.isDead) {
         player.activeBandaidTimer -= dt;
         if (player.activeBandaidTimer <= 0) {
             player.activeBandaidTimer = 0;
-            if (typeof spawnDroppedBandaid === 'function') spawnDroppedBandaid(player.position.x, player.position.z);
+            if (typeof spawnDroppedBandaid === 'function') {
+                spawnDroppedBandaid(player.position.x, player.position.z);
+            }
             if (!player.bleeding) {
                 player.health = Math.min(player.maxHealth, player.health + 5);
             }
         }
     }
 
-    // Slow-draining Hunger & Thirst bars
-    if (!player.isDead && !rebirthAnim.active) {
-        player.hunger = Math.max(0, player.hunger - 0.14 * dt);
-        player.thirst = Math.max(0, player.thirst - 0.22 * dt);
-
-        if (player.hunger <= 0) {
-            player.health = Math.max(0, player.health - 1.5 * dt);
-        }
-        if (player.thirst <= 0) {
-            player.health = Math.max(0, player.health - 2.2 * dt);
-        }
-        if (player.health <= 0) {
-            triggerPlayerDeath(player.thirst <= 0 ? 'dehydration' : 'starvation');
-        }
-    }
-
-    // Proximity interaction prompts (Vending Machine, Grave, Used Bandaids, Trash Cans)
     let prompt = null;
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead) {
-        if (typeof VENDING_POS !== 'undefined' && Math.hypot(player.position.x - VENDING_POS.x, player.position.z - VENDING_POS.z) < 2.5) {
-            prompt = 'Press [E] to Open Vending Machine';
-        } else if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - GRAVE_POS.x, player.position.z - GRAVE_POS.z) < 2.6) {
+    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
+        if (Math.hypot(player.position.x - _vendingPos.x, player.position.z - _vendingPos.z) < 2.4) {
+            prompt = 'Press [E] to Use Vending Machine';
+        } else if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
             prompt = 'Press [E] to End Yourself Early';
-        } else {
+        } else if (typeof usedBandaids !== 'undefined') {
             for (let i = 0; i < usedBandaids.length; i++) {
                 if (Math.hypot(player.position.x - usedBandaids[i].position.x, player.position.z - usedBandaids[i].position.z) < 1.9) {
                     prompt = 'Press [E] to Pick Up Used Bandaid';
                     break;
                 }
             }
-            if (!prompt) {
-                const trashCount = getTotalItemCount('trash');
-                for (let i = 0; i < TRASH_CANS.length; i++) {
-                    if (Math.hypot(player.position.x - TRASH_CANS[i].x, player.position.z - TRASH_CANS[i].z) < 2.1) {
-                        if (trashCount > 0) {
-                            prompt = `Press [E] to Throw Away Used Bandaids (${trashCount}) (+$${(trashCount * 0.25).toFixed(2)})`;
-                        } else if (!player.kidneyRemoved && isHoldingNothing()) {
-                            prompt = 'Press [E] to Throw Away Your Own Kidney (Uncurable)';
-                        }
-                        break;
+        }
+        if (!prompt && _trashCans.length > 0) {
+            const trashCount = getTotalItemCount('trash');
+            for (let i = 0; i < _trashCans.length; i++) {
+                if (Math.hypot(player.position.x - _trashCans[i].x, player.position.z - _trashCans[i].z) < 2.1) {
+                    if (trashCount > 0) {
+                        prompt = `Press [E] to Throw Away Used Bandaids (${trashCount}) (+$${(trashCount * 0.25).toFixed(2)})`;
+                    } else if (!player.kidneyRemoved && isHoldingNothing()) {
+                        prompt = 'Press [E] to Throw Away Your Own Kidney (Uncurable)';
                     }
+                    break;
                 }
             }
         }
     }
-    dom.interactPrompt.textContent = prompt || '';
-    dom.interactPrompt.style.display = prompt ? 'block' : 'none';
+    if (dom.interactPrompt) {
+        dom.interactPrompt.textContent = prompt || '';
+        dom.interactPrompt.style.display = prompt ? 'block' : 'none';
+    }
 
     if (player.damageFlash > 0) player.damageFlash = Math.max(0, player.damageFlash - dt * 1.4);
 
     if (player.bleeding && !player.isDead) {
         player.bleedRemaining = Math.max(0, player.bleedRemaining - dt);
         player.health = Math.max(0, player.health - (player.health / Math.max(0.1, player.bleedRemaining)) * dt);
-        dom.bleedWarning.style.display = 'block';
-        dom.bleedTimer.textContent = `${player.bleedRemaining.toFixed(1)}s`;
+        if (dom.bleedWarning) dom.bleedWarning.style.display = 'block';
+        if (dom.bleedTimer) dom.bleedTimer.textContent = `${player.bleedRemaining.toFixed(1)}s`;
 
         const urgency = 1 - Math.min(1, player.bleedRemaining / player.bleedTotal);
         const pulse = (Math.sin(clock.elapsedTime * (4 + urgency * 10)) * 0.5 + 0.5) * 0.25;
-        dom.redVignette.style.opacity = Math.min(1, 0.28 + urgency * 0.55 + pulse + player.damageFlash * 0.4).toFixed(3);
+        if (dom.redVignette) dom.redVignette.style.opacity = Math.min(1, 0.28 + urgency * 0.55 + pulse + player.damageFlash * 0.4).toFixed(3);
 
-        if (player.bleedRemaining <= 5.0) {
-            const barVh = Math.min(50, (1 - player.bleedRemaining / 5.0) * 50);
-            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${barVh.toFixed(1)}vh`;
-        } else {
-            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        if (dom.eyelidTop && dom.eyelidBottom) {
+            if (player.bleedRemaining <= 5.0) {
+                const barVh = Math.min(50, (1 - player.bleedRemaining / 5.0) * 50);
+                dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${barVh.toFixed(1)}vh`;
+            } else {
+                dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+            }
         }
         if (player.health <= 0 || player.bleedRemaining <= 0) triggerPlayerDeath(player.bleedCause);
     } else if (!rebirthAnim.active && !player.isDead) {
-        dom.bleedWarning.style.display = 'none';
-        dom.redVignette.style.opacity = player.damageFlash.toFixed(3);
-        dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
+        if (dom.redVignette) dom.redVignette.style.opacity = player.damageFlash.toFixed(3);
+        if (dom.eyelidTop && dom.eyelidBottom) {
+            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        }
     }
 
-    dom.healthFill.style.width = `${(player.health / player.maxHealth) * 100}%`;
-    dom.healthText.textContent = Math.ceil(player.health);
-    dom.staminaFill.style.width = `${(player.stamina / player.maxStamina) * 100}%`;
-    dom.staminaText.textContent = Math.ceil(player.stamina);
+    if (dom.healthFill) dom.healthFill.style.width = `${(player.health / player.maxHealth) * 100}%`;
+    if (dom.healthText) dom.healthText.textContent = Math.ceil(player.health);
+    if (dom.staminaFill) dom.staminaFill.style.width = `${(player.stamina / player.maxStamina) * 100}%`;
+    if (dom.staminaText) dom.staminaText.textContent = Math.ceil(player.stamina);
     if (dom.hungerFill) dom.hungerFill.style.width = `${(player.hunger / player.maxHunger) * 100}%`;
     if (dom.hungerText) dom.hungerText.textContent = Math.ceil(player.hunger);
     if (dom.thirstFill) dom.thirstFill.style.width = `${(player.thirst / player.maxThirst) * 100}%`;
@@ -1268,39 +1733,48 @@ function updateVitalsAndProps(dt) {
 }
 
 // Controls & Movement
-const keys = {}, forwardVec = new THREE.Vector3(), rightVec = new THREE.Vector3(), moveDirVec = new THREE.Vector3();
+const keys = {};
+const forwardVec = new THREE.Vector3();
+const rightVec = new THREE.Vector3();
+const moveDirVec = new THREE.Vector3();
 
 function handleInteract() {
     if (carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead) return;
-
     if (vendingOpen) {
         closeVendingModal();
         return;
     }
 
-    if (typeof VENDING_POS !== 'undefined' && Math.hypot(player.position.x - VENDING_POS.x, player.position.z - VENDING_POS.z) < 2.5) {
+    if (Math.hypot(player.position.x - _vendingPos.x, player.position.z - _vendingPos.z) < 2.4) {
         openVendingModal();
         return;
     }
-    if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - GRAVE_POS.x, player.position.z - GRAVE_POS.z) < 2.6) {
-        triggerPlayerDeath('depression'); return;
+
+    if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
+        triggerPlayerDeath('depression');
+        return;
     }
-    for (let i = usedBandaids.length - 1; i >= 0; i--) {
-        if (Math.hypot(player.position.x - usedBandaids[i].position.x, player.position.z - usedBandaids[i].position.z) < 1.9) {
-            const slotIdx = addItemToInventory('trash', 1);
-            if (slotIdx !== false) {
-                scene.remove(usedBandaids[i]); usedBandaids.splice(i, 1);
-                selectHotbarSlot(slotIdx);
+
+    if (typeof usedBandaids !== 'undefined') {
+        for (let i = usedBandaids.length - 1; i >= 0; i--) {
+            if (Math.hypot(player.position.x - usedBandaids[i].position.x, player.position.z - usedBandaids[i].position.z) < 1.9) {
+                const slotIdx = addItemToInventory('trash', 1);
+                if (slotIdx !== false) {
+                    scene.remove(usedBandaids[i]);
+                    usedBandaids.splice(i, 1);
+                    selectHotbarSlot(slotIdx);
+                }
+                return;
             }
-            return;
         }
     }
-    for (let i = 0; i < TRASH_CANS.length; i++) {
-        if (Math.hypot(player.position.x - TRASH_CANS[i].x, player.position.z - TRASH_CANS[i].z) < 2.1) {
+
+    for (let i = 0; i < _trashCans.length; i++) {
+        if (Math.hypot(player.position.x - _trashCans[i].x, player.position.z - _trashCans[i].z) < 2.1) {
             const trashCount = getTotalItemCount('trash');
             if (trashCount > 0) {
                 unlockBadge('good_pedestrian');
-                for (let b = 0; b < trashCount; b++) addWalletPayout(0.25, 'picking up and not littering');
+                for (let b = 0; b < trashCount; b++) addWalletTransaction(0.25, 'picking up and not littering');
                 removeItemsByType('trash', trashCount);
                 return;
             }
@@ -1321,22 +1795,34 @@ function handleInteract() {
 }
 
 window.addEventListener('keydown', e => {
+    if (e.code === 'Escape' && vendingOpen) { closeVendingModal(); return; }
     if (carEvent.active) { if (e.code === 'Space' && !e.repeat) mashQTE(); return; }
     if (rebirthAnim.active || lightningAnim.active || player.isDead) return;
-    if (e.code === 'Escape' && vendingOpen) { closeVendingModal(); return; }
     keys[e.code] = true;
-    if (e.code.startsWith('Digit')) { const d = parseInt(e.code.replace('Digit', ''), 10); selectHotbarSlot(d === 0 ? 9 : d - 1); }
-    if (e.code === 'KeyC' && !e.repeat) player.isCrouching = !player.isCrouching;
-    if (e.code === 'Space' && player.isGrounded && player.stamina >= 12) {
-        player.velocity.y = 7.8; player.isGrounded = false; player.isCrouching = false;
-        player.stamina = Math.max(0, player.stamina - 12); player.staminaRegenDelay = 0.2;
+    if (e.code.startsWith('Digit')) {
+        const d = parseInt(e.code.replace('Digit', ''), 10);
+        selectHotbarSlot(d === 0 ? 9 : d - 1);
+    }
+    if (e.code === 'KeyC' && !e.repeat && !vendingOpen) player.isCrouching = !player.isCrouching;
+    if (e.code === 'Space' && !vendingOpen && player.isGrounded && player.stamina >= 12) {
+        player.velocity.y = 7.8;
+        player.isGrounded = false;
+        player.isCrouching = false;
+        player.stamina = Math.max(0, player.stamina - 12);
+        player.staminaRegenDelay = 0.2;
     }
     if (e.code === 'KeyE' && !e.repeat) handleInteract();
 });
 window.addEventListener('keyup', e => keys[e.code] = false);
 
-let isDragging = false, prevMouse = { x: 0, y: 0 };
-canvas.addEventListener('mousedown', e => { if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) { isDragging = true; prevMouse = { x: e.clientX, y: e.clientY }; } });
+let isDragging = false;
+let prevMouse = { x: 0, y: 0 };
+canvas.addEventListener('mousedown', e => {
+    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
+        isDragging = true;
+        prevMouse = { x: e.clientX, y: e.clientY };
+    }
+});
 window.addEventListener('mouseup', () => isDragging = false);
 window.addEventListener('mousemove', e => {
     if (!isDragging || carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead || vendingOpen) return;
@@ -1352,34 +1838,57 @@ document.querySelectorAll('.t-btn').forEach(btn => {
         if (carEvent.active) { if (code === 'Space') mashQTE(); return; }
         if (rebirthAnim.active || lightningAnim.active || player.isDead) return;
         keys[code] = true;
-        if (code === 'KeyC') player.isCrouching = !player.isCrouching;
-        if (code === 'Space' && player.isGrounded && player.stamina >= 12) { player.velocity.y = 7.8; player.isGrounded = false; player.stamina = Math.max(0, player.stamina - 12); player.staminaRegenDelay = 0.2; }
+        if (code === 'KeyC' && !vendingOpen) player.isCrouching = !player.isCrouching;
+        if (code === 'Space' && !vendingOpen && player.isGrounded && player.stamina >= 12) {
+            player.velocity.y = 7.8;
+            player.isGrounded = false;
+            player.stamina = Math.max(0, player.stamina - 12);
+            player.staminaRegenDelay = 0.2;
+        }
         if (code === 'KeyE') handleInteract();
     });
     btn.addEventListener('touchend', e => { e.preventDefault(); keys[code] = false; });
 });
 
-window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
 
 function resolveWorldCollisions() {
-    const r = player.radius, feetY = player.position.y - player.currentHeight;
+    const r = player.radius;
+    const feetY = player.position.y - player.currentHeight;
     let highest = (Math.abs(player.position.x) >= 4.5 && Math.abs(player.position.x) <= 6.9) ? 0.14 : 0;
-    for (let i = 0; i < colliders.length; i++) {
-        const b = colliders[i], cx = THREE.MathUtils.clamp(player.position.x, b.minX, b.maxX), cz = THREE.MathUtils.clamp(player.position.z, b.minZ, b.maxZ);
-        const dx = player.position.x - cx, dz = player.position.z - cz, dSq = dx * dx + dz * dz;
-        if (dSq < r * r) {
-            if (feetY >= b.maxY - 0.25 && player.velocity.y <= 0) highest = Math.max(highest, b.maxY);
-            else if (feetY < b.maxY - 0.25) {
-                const dist = Math.sqrt(dSq);
-                if (dist > 0.0001) { player.position.x += (dx / dist) * (r - dist); player.position.z += (dz / dist) * (r - dist); }
-                else player.position.z += r;
+
+    if (typeof colliders !== 'undefined') {
+        for (let i = 0; i < colliders.length; i++) {
+            const b = colliders[i];
+            const cx = THREE.MathUtils.clamp(player.position.x, b.minX, b.maxX);
+            const cz = THREE.MathUtils.clamp(player.position.z, b.minZ, b.maxZ);
+            const dx = player.position.x - cx;
+            const dz = player.position.z - cz;
+            const dSq = dx * dx + dz * dz;
+            if (dSq < r * r) {
+                if (feetY >= b.maxY - 0.25 && player.velocity.y <= 0) {
+                    highest = Math.max(highest, b.maxY);
+                } else if (feetY < b.maxY - 0.25) {
+                    const dist = Math.sqrt(dSq);
+                    if (dist > 0.0001) {
+                        player.position.x += (dx / dist) * (r - dist);
+                        player.position.z += (dz / dist) * (r - dist);
+                    } else {
+                        player.position.z += r;
+                    }
+                }
             }
         }
     }
     player.groundY = highest;
 }
 
-const clock = new THREE.Clock(), MAX_BOUND = HALF_BORDER - 0.6;
+const clock = new THREE.Clock();
+const MAX_BOUND = _halfBorder - 0.6;
 
 function animate() {
     requestAnimationFrame(animate);
@@ -1393,38 +1902,61 @@ function animate() {
     updateLightningAnimation(dt);
     if (typeof updateDirtClods === 'function') updateDirtClods(dt);
 
-    let horizSpeed = 0, isRunning = false;
+    let horizSpeed = 0;
+    let isRunning = false;
     if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
-        if (keys['ArrowLeft']) player.yaw += 2 * dt; if (keys['ArrowRight']) player.yaw -= 2 * dt;
-        if (keys['ArrowUp']) player.pitch += 2 * dt; if (keys['ArrowDown']) player.pitch -= 2 * dt;
+        if (keys['ArrowLeft']) player.yaw += 2 * dt;
+        if (keys['ArrowRight']) player.yaw -= 2 * dt;
+        if (keys['ArrowUp']) player.pitch += 2 * dt;
+        if (keys['ArrowDown']) player.pitch -= 2 * dt;
         player.pitch = THREE.MathUtils.clamp(player.pitch, -Math.PI / 2.1, Math.PI / 2.1);
-        camera.rotation.y = player.yaw; camera.rotation.x = player.pitch;
+        camera.rotation.y = player.yaw;
+        camera.rotation.x = player.pitch;
 
         const wantsRun = !!(keys['ShiftLeft'] || keys['ShiftRight']) && !player.isCrouching;
-        const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-        forwardVec.set(-sinY, 0, -cosY); rightVec.set(cosY, 0, -sinY); moveDirVec.set(0, 0, 0);
-        if (keys['KeyW']) moveDirVec.add(forwardVec); if (keys['KeyS']) moveDirVec.sub(forwardVec);
-        if (keys['KeyD']) moveDirVec.add(rightVec); if (keys['KeyA']) moveDirVec.sub(rightVec);
+        const sinY = Math.sin(player.yaw);
+        const cosY = Math.cos(player.yaw);
+        forwardVec.set(-sinY, 0, -cosY);
+        rightVec.set(cosY, 0, -sinY);
+        moveDirVec.set(0, 0, 0);
+        if (keys['KeyW']) moveDirVec.add(forwardVec);
+        if (keys['KeyS']) moveDirVec.sub(forwardVec);
+        if (keys['KeyD']) moveDirVec.add(rightVec);
+        if (keys['KeyA']) moveDirVec.sub(rightVec);
 
         const isMoving = moveDirVec.lengthSq() > 0;
         isRunning = wantsRun && isMoving && player.stamina > 1;
         const moveSpeed = player.isCrouching ? 4.0 : (isRunning ? 12.5 : 7.0);
-        if (isMoving) { moveDirVec.normalize(); player.position.x += moveDirVec.x * moveSpeed * dt; player.position.z += moveDirVec.z * moveSpeed * dt; horizSpeed = moveSpeed; }
+        if (isMoving) {
+            moveDirVec.normalize();
+            player.position.x += moveDirVec.x * moveSpeed * dt;
+            player.position.z += moveDirVec.z * moveSpeed * dt;
+            horizSpeed = moveSpeed;
+        }
 
         player.position.x = THREE.MathUtils.clamp(player.position.x, -MAX_BOUND, MAX_BOUND);
         player.position.z = THREE.MathUtils.clamp(player.position.z, -MAX_BOUND, MAX_BOUND);
         resolveWorldCollisions();
 
         player.currentHeight = THREE.MathUtils.lerp(player.currentHeight, player.isCrouching ? player.crouchHeight : player.standingHeight, 12 * dt);
-        player.velocity.y -= 20 * dt; player.position.y += player.velocity.y * dt;
+        player.velocity.y -= 20 * dt;
+        player.position.y += player.velocity.y * dt;
 
         const floor = player.groundY + player.currentHeight;
-        if (player.position.y <= floor) { player.position.y = floor; player.velocity.y = 0; player.isGrounded = true; }
-        else player.isGrounded = false;
+        if (player.position.y <= floor) {
+            player.position.y = floor;
+            player.velocity.y = 0;
+            player.isGrounded = true;
+        } else {
+            player.isGrounded = false;
+        }
 
-        if (isRunning) { player.stamina = Math.max(0, player.stamina - 22 * dt); player.staminaRegenDelay = 0.2; }
-        else if (!player.isGrounded) player.staminaRegenDelay = Math.max(player.staminaRegenDelay, 0.2);
-        else if (!wantsRun) {
+        if (isRunning) {
+            player.stamina = Math.max(0, player.stamina - 22 * dt);
+            player.staminaRegenDelay = 0.2;
+        } else if (!player.isGrounded) {
+            player.staminaRegenDelay = Math.max(player.staminaRegenDelay, 0.2);
+        } else if (!wantsRun) {
             if (player.staminaRegenDelay > 0) player.staminaRegenDelay = Math.max(0, player.staminaRegenDelay - dt);
             else player.stamina = Math.min(player.maxStamina, player.stamina + 16 * dt);
         }
@@ -1439,11 +1971,18 @@ function animate() {
     renderer.render(scene, camera);
 }
 
-window.onload = () => {
+// Start game immediately once DOM & scripts are ready
+function startGame() {
     initDefaultInventory();
     renderWeatherUI();
     renderWalletUI();
     renderBadgesUI();
     if (typeof updateClouds === 'function') updateClouds(0, 1);
     animate();
-};
+}
+
+if (document.readyState === 'complete') {
+    startGame();
+} else {
+    window.addEventListener('load', startGame);
+}
