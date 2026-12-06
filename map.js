@@ -385,6 +385,7 @@ function isPositionIndoors(x, z) {
     const pillowMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
     const vmBodyMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 });
     const vmGlassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
+    const walkwayMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
     houseConfigs.forEach(cfg => {
         const W = 9.0, D = 10.0, H = 3.2, T = 0.28;
@@ -431,6 +432,16 @@ function isPositionIndoors(x, z) {
         makeWall(frontX, H / 2, cz - doorW / 2 - sideSeg / 2, T, H, sideSeg);
         makeWall(frontX, H / 2, cz + doorW / 2 + sideSeg / 2, T, H, sideSeg);
         makeWall(frontX, doorH + (H - doorH) / 2, cz, T, H - doorH, doorW, extMat, false);
+
+        // Concrete walkway connecting the street sidewalk (outer edge at s * 6.9) to the front door
+        const swEdgeX = s * 6.9;
+        const houseEdgeX = cx - s * (W / 2);
+        const walkLen = Math.abs(houseEdgeX - swEdgeX);
+        const walkCenterX = (swEdgeX + houseEdgeX) / 2;
+        const walkway = new THREE.Mesh(new THREE.BoxGeometry(walkLen, 0.12, 1.8), walkwayMat);
+        walkway.position.set(walkCenterX, 0.06, cz);
+        walkway.receiveShadow = true;
+        scene.add(walkway);
 
         // Hinged Door
         const doorPivot = new THREE.Group();
@@ -679,16 +690,109 @@ const dirtClods = [];
 const dirtGeo = new THREE.DodecahedronGeometry(0.16, 0);
 const dirtMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.95 });
 
-(function buildGrave() {
+// 6-Grave Graveyard anchored around GRAVE_POS (35.5, 0, 35.5)
+(function buildGraveyard() {
+    const graveyardGroup = new THREE.Group();
     const stoneMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
-    const dirtMound = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.18, 2.2), dirtMat);
-    dirtMound.position.set(GRAVE_POS.x, 0.09, GRAVE_POS.z + 0.5);
-    dirtMound.receiveShadow = true;
-    const headstone = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 0.25), stoneMat);
-    headstone.position.set(GRAVE_POS.x, 0.68, GRAVE_POS.z - 0.65);
-    headstone.castShadow = true;
-    scene.add(dirtMound, headstone);
-    addBoxCollider(GRAVE_POS.x - 0.6, GRAVE_POS.x + 0.6, 0, 1.35, GRAVE_POS.z - 0.8, GRAVE_POS.z - 0.5);
+    const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.95 });
+
+    // Gravel path connecting road/sidewalk area toward the graveyard entrance
+    const approachPath = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 8.2), pathMat);
+    approachPath.position.set(27.5, 0.02, 33.0);
+    approachPath.receiveShadow = true;
+    graveyardGroup.add(approachPath);
+
+    // 2 rows x 3 columns = 6 graves (front-right slot is the player's GRAVE_POS at 35.5, 35.5)
+    const graveSlots = [
+        { x: 29.5, z: 29.5, style: 'round', openDirt: false },
+        { x: 32.5, z: 29.5, style: 'cross', openDirt: false },
+        { x: 35.5, z: 29.5, style: 'slab', openDirt: false },
+        { x: 29.5, z: 35.5, style: 'slab', openDirt: false },
+        { x: 32.5, z: 35.5, style: 'round', openDirt: false },
+        { x: GRAVE_POS.x, z: GRAVE_POS.z, style: 'slab', openDirt: true }
+    ];
+
+    graveSlots.forEach(slot => {
+        if (slot.openDirt) {
+            const dirtMound = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.18, 2.2), dirtMat);
+            dirtMound.position.set(slot.x, 0.09, slot.z + 0.5);
+            dirtMound.receiveShadow = true;
+            graveyardGroup.add(dirtMound);
+        } else {
+            const grassMound = new THREE.Mesh(
+                new THREE.BoxGeometry(1.25, 0.1, 2.1),
+                new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.92 })
+            );
+            grassMound.position.set(slot.x, 0.05, slot.z + 0.5);
+            grassMound.receiveShadow = true;
+            graveyardGroup.add(grassMound);
+        }
+
+        const mat = slot.openDirt ? stoneMat : darkStoneMat;
+        if (slot.style === 'cross') {
+            const vBeam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.45, 0.22), mat);
+            vBeam.position.set(slot.x, 0.725, slot.z - 0.65);
+            vBeam.castShadow = true;
+            const hBeam = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.22, 0.22), mat);
+            hBeam.position.set(slot.x, 1.02, slot.z - 0.65);
+            hBeam.castShadow = true;
+            graveyardGroup.add(vBeam, hBeam);
+        } else if (slot.style === 'round') {
+            const base = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.0, 0.24), mat);
+            base.position.set(slot.x, 0.5, slot.z - 0.65);
+            base.castShadow = true;
+            const arch = new THREE.Mesh(new THREE.CylinderGeometry(0.525, 0.525, 0.24, 14), mat);
+            arch.rotation.x = Math.PI / 2;
+            arch.position.set(slot.x, 1.0, slot.z - 0.65);
+            arch.castShadow = true;
+            graveyardGroup.add(base, arch);
+        } else {
+            const headstone = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 0.25), mat);
+            headstone.position.set(slot.x, 0.68, slot.z - 0.65);
+            headstone.castShadow = true;
+            graveyardGroup.add(headstone);
+        }
+
+        addBoxCollider(slot.x - 0.6, slot.x + 0.6, 0, 1.4, slot.z - 0.8, slot.z - 0.5);
+    });
+
+    // Wrought-iron perimeter fence around the 6 graves with an open entrance on the west side
+    const minX = 27.6, maxX = 37.8, minZ = 27.5, maxZ = 38.4;
+    const fenceSegments = [
+        // North & South full rails
+        { x: (minX + maxX) / 2, z: minZ, w: maxX - minX, d: 0.14 },
+        { x: (minX + maxX) / 2, z: maxZ, w: maxX - minX, d: 0.14 },
+        // East full rail
+        { x: maxX, z: (minZ + maxZ) / 2, w: 0.14, d: maxZ - minZ },
+        // West rail split for a 2.6m entrance gate around z = 33.0
+        { x: minX, z: 29.6, w: 0.14, d: 4.2 },
+        { x: minX, z: 36.35, w: 0.14, d: 4.1 }
+    ];
+
+    fenceSegments.forEach(seg => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(seg.w, 1.05, seg.d), ironMat);
+        rail.position.set(seg.x, 0.525, seg.z);
+        rail.castShadow = true;
+        graveyardGroup.add(rail);
+        addBoxCollider(seg.x - seg.w / 2 - 0.08, seg.x + seg.w / 2 + 0.08, 0, 1.1, seg.z - seg.d / 2 - 0.08, seg.z + seg.d / 2 + 0.08);
+    });
+
+    // Corner & gate stone pillars
+    const pillarCoords = [
+        [minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ],
+        [minX, 31.7], [minX, 34.3]
+    ];
+    pillarCoords.forEach(([px, pz]) => {
+        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.35, 0.42), darkStoneMat);
+        pillar.position.set(px, 0.675, pz);
+        pillar.castShadow = true;
+        graveyardGroup.add(pillar);
+        addBoxCollider(px - 0.24, px + 0.24, 0, 1.35, pz - 0.24, pz + 0.24);
+    });
+
+    scene.add(graveyardGroup);
 })();
 
 function spawnDirtBurst() {
