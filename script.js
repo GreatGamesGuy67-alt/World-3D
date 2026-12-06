@@ -1,5 +1,6 @@
 // ============================================================================
-// script.js — Core Player Rig, Physics, Weather, Day/Night, Phone Rentals & Chat
+// script.js — Core Player Rig, Physics, Weather, Day/Night, Phone Apps,
+//             Badges, Car Dodge, NPC Proximity Chat & Rental Manager
 // ============================================================================
 
 let gameStarted = false;
@@ -27,6 +28,7 @@ const player = {
     radius: 0.34,
     height: 1.72,
     onGround: true,
+    isCrouching: false,
     health: 100,
     maxHealth: 100,
     stamina: 100,
@@ -36,9 +38,17 @@ const player = {
     thirst: 100,
     maxThirst: 100,
     cash: 250,
+    isBleeding: false,
+    bleedTimer: 45.0,
     walkCycle: 0,
     isDead: false
 };
+
+// Place camera at eye level immediately so it never renders underneath y = 0
+if (typeof camera !== 'undefined') {
+    camera.position.set(player.pos.x, player.pos.y + 1.54, player.pos.z);
+    camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+}
 
 // Hotbar Inventory (10 slots: 1..9, 0)
 const inventory = [
@@ -51,19 +61,55 @@ let selectedSlot = 0;
 let flashlightOn = false;
 
 // Environment, Time & Weather State
-let timeOfDay = 8.5; // 8:30 AM
+let timeOfDay = 8.0; // 08:00 AM
 let dayCount = 1;
 let weatherState = 'clear'; // 'clear' | 'rain' | 'storm'
 let weatherTimer = 95;
 let lightningCooldown = 14;
 let lightningFlashIntensity = 0;
 
-// Traffic / Car Hazard State
+// Traffic / Car Hazard & Spacebar Dodge State
 let carActive = false;
 let carX = -2.2;
 let carZ = -110;
 let carSpeed = 24;
 let carSpawnTimer = 18;
+let carDodgeMashes = 0;
+let carWarningVisible = false;
+
+// Badges Tracking (9 Badges)
+const unlockedBadges = new Set();
+const BADGE_DEFS = {
+    first_steps: 'First Steps in Town',
+    renter: 'Homeowner / Tenant',
+    landlord: 'Neighborhood Landlord',
+    neighbor_chat: 'Friendly Neighbor',
+    helper: 'Helping Hand',
+    survivor: 'Close Call Survivor',
+    storm_watcher: 'Storm Chaser',
+    well_fed: 'Vending Regular',
+    reborn: 'Back From The Grave'
+};
+
+function unlockBadge(badgeKey) {
+    if (unlockedBadges.has(badgeKey) || !BADGE_DEFS[badgeKey]) return;
+    unlockedBadges.add(badgeKey);
+    const title = BADGE_DEFS[badgeKey];
+
+    const popup = document.getElementById('badge-popup') || document.getElementById('badge-toast');
+    const nameEl = document.getElementById('badge-name') || document.getElementById('badge-popup-name');
+    if (nameEl) nameEl.textContent = title;
+    if (popup) {
+        popup.style.display = 'flex';
+        popup.classList.add('show');
+        setTimeout(() => {
+            popup.classList.remove('show');
+            popup.style.display = 'none';
+        }, 3200);
+    } else {
+        showToast(`🏆 Badge Unlocked: ${title}`);
+    }
+}
 
 // Active UI Modal State
 let activeModal = null; // 'phone' | 'chat' | 'vending' | 'bed' | null
@@ -89,7 +135,7 @@ const playerRig = {
 };
 
 function buildRig() {
-    if (playerRig.built) return;
+    if (playerRig.built || typeof scene === 'undefined') return;
     playerRig.built = true;
 
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 });
@@ -98,14 +144,12 @@ function buildRig() {
     const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.9 });
 
-    // Torso
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.62, 0.26), shirtMat);
     torso.position.y = 1.02;
     torso.castShadow = true;
     playerRig.torso = torso;
     playerRig.root.add(torso);
 
-    // Head + Hair
     const head = new THREE.Group();
     head.position.set(0, 1.52, 0);
     const skull = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), skinMat);
@@ -122,7 +166,6 @@ function buildRig() {
     playerRig.head = head;
     playerRig.root.add(head);
 
-    // Arms (pivoted at shoulders)
     function createArm(side) {
         const pivot = new THREE.Group();
         pivot.position.set(side * 0.33, 1.28, 0);
@@ -138,7 +181,6 @@ function buildRig() {
     playerRig.leftArm = createArm(-1);
     playerRig.rightArm = createArm(1);
 
-    // Legs (pivoted at hips)
     function createLeg(side) {
         const pivot = new THREE.Group();
         pivot.position.set(side * 0.13, 0.71, 0);
@@ -154,7 +196,7 @@ function buildRig() {
     playerRig.leftLeg = createLeg(-1);
     playerRig.rightLeg = createLeg(1);
 
-    // Held Items attached to right hand
+    // Held Flashlight
     const flGroup = new THREE.Group();
     const flBody = new THREE.Mesh(
         new THREE.CylinderGeometry(0.035, 0.035, 0.22, 10),
@@ -204,6 +246,7 @@ function buildRig() {
 }
 
 function initCameraRig() {
+    if (typeof camera === 'undefined') return;
     camera.position.set(player.pos.x, player.pos.y + 1.54, player.pos.z);
     camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
 }
@@ -220,18 +263,15 @@ function updateHeldItemVisuals() {
 }
 
 // ============================================================================
-// Input Handling (Keyboard + Pointer Lock + UI Modals)
+// Input Handling (Keyboard + Pointer Lock + Car Dodge + Modals)
 // ============================================================================
 const keys = {};
 
 window.addEventListener('keydown', (e) => {
     const code = e.code;
 
-    // Allow typing inside chat input if focused
     if (document.activeElement && document.activeElement.id === 'npc-chat-input') {
-        if (code === 'Escape') {
-            closeAllModals();
-        }
+        if (code === 'Escape') closeAllModals();
         return;
     }
 
@@ -252,21 +292,30 @@ window.addEventListener('keydown', (e) => {
     if (code.startsWith('Digit')) {
         const num = parseInt(code.replace('Digit', ''), 10);
         const idx = num === 0 ? 9 : num - 1;
-        if (idx >= 0 && idx < 10) {
-            selectHotbarSlot(idx);
+        if (idx >= 0 && idx < 10) selectHotbarSlot(idx);
+    }
+
+    if (code === 'KeyF') toggleFlashlight();
+    if (code === 'KeyE') handleInteract();
+    if (code === 'KeyP') openPhoneApp();
+
+    if (code === 'KeyC' || code === 'ControlLeft') {
+        player.isCrouching = !player.isCrouching;
+    }
+
+    // Mash Spacebar to dodge incoming car!
+    if (code === 'Space' && carWarningVisible) {
+        carDodgeMashes++;
+        if (carDodgeMashes >= 4) {
+            carWarningVisible = false;
+            hideCarWarningBanner();
+            const sidePush = player.pos.x >= 0 ? 2.4 : -2.4;
+            player.pos.x += sidePush;
+            player.vel.y = 4.5;
+            player.onGround = false;
+            unlockBadge('survivor');
+            showToast('Dodged the oncoming car!');
         }
-    }
-
-    if (code === 'KeyF') {
-        toggleFlashlight();
-    }
-
-    if (code === 'KeyE') {
-        handleInteract();
-    }
-
-    if (code === 'KeyP') {
-        openPhoneApp();
     }
 });
 
@@ -283,7 +332,7 @@ window.addEventListener('wheel', (e) => {
 window.addEventListener('mousedown', (e) => {
     if (!gameStarted || isGameOver || activeModal) return;
     const canvas = document.getElementById('game-canvas');
-    if (document.pointerLockElement !== canvas) {
+    if (canvas && document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
         return;
     }
@@ -295,7 +344,7 @@ window.addEventListener('mousedown', (e) => {
 window.addEventListener('mousemove', (e) => {
     if (!gameStarted || isGameOver || activeModal) return;
     const canvas = document.getElementById('game-canvas');
-    if (document.pointerLockElement !== canvas) return;
+    if (!canvas || document.pointerLockElement !== canvas) return;
     const sens = 0.0022;
     player.yaw -= e.movementX * sens;
     player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sens, -Math.PI * 0.44, Math.PI * 0.44);
@@ -331,13 +380,14 @@ function useEquippedItem() {
     } else if (item.id === 'phone') {
         openPhoneApp();
     } else if (item.id === 'bandaid') {
-        if (player.health < player.maxHealth) {
+        if (player.health < player.maxHealth || player.isBleeding) {
             player.health = Math.min(player.maxHealth, player.health + 30);
+            player.isBleeding = false;
             consumeSelectedItem(1);
             if (typeof spawnDroppedBandaid === 'function') {
                 spawnDroppedBandaid(player.pos.x, player.pos.z);
             }
-            showToast('Applied Band-Aid (+30 HP)');
+            showToast('Applied Band-Aid (+30 HP, Stopped Bleeding)');
         }
     } else if (item.id === 'burger') {
         player.hunger = Math.min(player.maxHunger, player.hunger + 40);
@@ -397,29 +447,39 @@ function removeItemById(itemId, amount = 1) {
     return false;
 }
 
-function hasItemById(itemId) {
-    return inventory.some(slot => slot && slot.id === itemId && slot.count > 0);
-}
-
 // ============================================================================
-// Phone Rental Manager UI & Logic
+// Phone Apps & Rental Manager UI (Clock, Weather, Badges + HomeRent)
 // ============================================================================
 const HOUSE_RENT_COST = 75;
 const HOUSE_SUBLEASE_PAYOUT = 110;
+
+function formatTime12Hr(hoursFloat) {
+    const totalMins = Math.floor(hoursFloat * 60) % (24 * 60);
+    let hh = Math.floor(totalMins / 60);
+    const mm = String(totalMins % 60).padStart(2, '0');
+    const ampm = hh >= 12 ? 'PM' : 'AM';
+    hh = hh % 12;
+    if (hh === 0) hh = 12;
+    return `${String(hh).padStart(2, '0')}:${mm} ${ampm}`;
+}
 
 function ensureDynamicModalsExist() {
     if (!document.getElementById('phone-rental-modal')) {
         const phoneDiv = document.createElement('div');
         phoneDiv.id = 'phone-rental-modal';
-        phoneDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:50;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
+        phoneDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:60;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
         phoneDiv.innerHTML = `
-            <div style="background:#0f172a;border:2px solid #334155;border-radius:22px;width:min(420px,92vw);max-height:85vh;overflow-y:auto;padding:20px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
-                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:12px;margin-bottom:14px;">
+            <div style="background:#0f172a;border:2px solid #334155;border-radius:24px;width:min(420px,92vw);max-height:85vh;overflow-y:auto;padding:20px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
+                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:12px;margin-bottom:12px;">
                     <div>
-                        <div style="font-size:18px;font-weight:700;">📱 HomeRent App</div>
-                        <div id="phone-balance-label" style="font-size:13px;color:#38bdf8;margin-top:2px;">Card Balance: $250</div>
+                        <div style="font-size:18px;font-weight:700;">📱 SmartPhone • HomeRent</div>
+                        <div id="phone-balance-label" style="font-size:13px;color:#38bdf8;margin-top:2px;">Card Balance: $250 • 08:00 AM</div>
                     </div>
                     <button onclick="closeAllModals()" style="background:#1e293b;color:#cbd5e1;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-weight:600;">Close</button>
+                </div>
+                <div id="phone-status-strip" style="display:flex;gap:8px;margin-bottom:12px;font-size:12px;">
+                    <span id="phone-weather-pill" style="background:#1e293b;padding:5px 10px;border-radius:999px;color:#fde047;">☀ Clear Sky</span>
+                    <span id="phone-badges-pill" style="background:#1e293b;padding:5px 10px;border-radius:999px;color:#a78bfa;">🏆 Badges: 0 / 9</span>
                 </div>
                 <div id="phone-house-list" style="display:flex;flex-direction:column;gap:10px;"></div>
             </div>
@@ -430,7 +490,7 @@ function ensureDynamicModalsExist() {
     if (!document.getElementById('npc-chat-modal')) {
         const chatDiv = document.createElement('div');
         chatDiv.id = 'npc-chat-modal';
-        chatDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:50;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
+        chatDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:60;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
         chatDiv.innerHTML = `
             <div style="background:#0f172a;border:2px solid #334155;border-radius:18px;width:min(460px,94vw);padding:18px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
                 <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:10px;margin-bottom:10px;">
@@ -463,9 +523,18 @@ window.openPhoneApp = function () {
 function renderPhoneRentalList() {
     const balEl = document.getElementById('phone-balance-label');
     const listEl = document.getElementById('phone-house-list');
+    const wPill = document.getElementById('phone-weather-pill');
+    const bPill = document.getElementById('phone-badges-pill');
     if (!balEl || !listEl) return;
 
-    balEl.textContent = `Card Balance: $${player.cash}`;
+    balEl.textContent = `Card Balance: $${player.cash} • ${formatTime12Hr(timeOfDay)} (Day ${dayCount})`;
+    if (wPill) {
+        wPill.textContent = weatherState === 'storm' ? '⛈ Thunderstorm' : (weatherState === 'rain' ? '🌧 Rainy' : '☀ Clear Sky');
+    }
+    if (bPill) {
+        bPill.textContent = `🏆 Badges: ${unlockedBadges.size} / 9`;
+    }
+
     const houses = getHouses();
     listEl.innerHTML = houses.map(h => {
         const tenantLabel = h.tenantName ? `Tenant: ${h.tenantName}` : (h.rented ? 'Leased to You' : 'Vacant');
@@ -499,6 +568,7 @@ window.phoneRentHouse = function (houseId) {
     house.rented = true;
     house.tenantName = null;
     if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(house, true);
+    unlockBadge('renter');
     showToast(`Rented ${house.name} via Phone!`);
     renderPhoneRentalList();
 };
@@ -544,6 +614,7 @@ function openNpcChat(npc) {
     activeModal = 'chat';
     activeChatNpc = npc;
     npc.isTalking = true;
+    unlockBadge('neighbor_chat');
 
     if (document.pointerLockElement) document.exitPointerLock();
 
@@ -559,7 +630,8 @@ function renderNpcChatModal() {
     const npc = activeChatNpc;
     if (!npc) return;
 
-    document.getElementById('npc-chat-title').textContent = `${npc.name} (${npc.gender === 'female' ? 'Girl' : 'Boy'})`;
+    const roleDisplay = npc.role === 'cop' ? 'Cop' : npc.role === 'medic' ? 'Medic' : (npc.isBaby ? 'Baby' : (npc.gender === 'female' ? 'Girl' : 'Boy'));
+    document.getElementById('npc-chat-title').textContent = `${npc.name} (${roleDisplay})`;
     document.getElementById('npc-chat-objective').textContent = `Objective: ${npc.objectiveLabel}${npc.objectiveDone ? ' ✅' : ''}`;
 
     const historyEl = document.getElementById('npc-chat-history');
@@ -580,7 +652,7 @@ function renderNpcChatModal() {
         `<button onclick="handleNpcChoice('weather')" style="background:#334155;color:#f8fafc;border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">How's the neighborhood?</button>`
     ];
 
-    if (!npc.objectiveDone) {
+    if (!npc.objectiveDone && npc.role === 'citizen' && !npc.isBaby) {
         if (npc.objectiveType === 'rent_house') {
             buttons.push(`<button onclick="handleNpcChoice('offer_rent')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Lease a House (+$${HOUSE_SUBLEASE_PAYOUT})</button>`);
         } else if (npc.objectiveType === 'need_bandaid') {
@@ -618,6 +690,7 @@ window.handleNpcChoice = function (choice) {
             player.cash += HOUSE_SUBLEASE_PAYOUT;
             npc.objectiveDone = true;
             npc.objectiveLabel = `Moved into ${vacant.name}`;
+            unlockBadge('landlord');
             if (typeof assignNpcHomeWaypoint === 'function') assignNpcHomeWaypoint(npc, vacant);
             npc.chatLog.push({ sender: npc.name, text: `Awesome! Moving into ${vacant.name} right now. Here's $${HOUSE_SUBLEASE_PAYOUT} for the lease!` });
             showToast(`${npc.name} rented ${vacant.name} (+$${HOUSE_SUBLEASE_PAYOUT})`);
@@ -628,6 +701,7 @@ window.handleNpcChoice = function (choice) {
             player.cash += 45;
             npc.objectiveDone = true;
             npc.objectiveLabel = 'Patched up & feeling great';
+            unlockBadge('helper');
             npc.chatLog.push({ sender: npc.name, text: 'Thank you so much! That really helps. Here is $45 for your trouble.' });
             showToast('Completed NPC Objective (+$45)');
         } else {
@@ -639,6 +713,7 @@ window.handleNpcChoice = function (choice) {
             player.cash += 40;
             npc.objectiveDone = true;
             npc.objectiveLabel = 'Enjoyed a fresh snack';
+            unlockBadge('helper');
             npc.chatLog.push({ sender: npc.name, text: 'You are a lifesaver! Here is $40 for grabbing that for me.' });
             showToast('Completed NPC Objective (+$40)');
         } else {
@@ -682,7 +757,7 @@ window.closeAllModals = function () {
         activeChatNpc.isTalking = false;
         activeChatNpc = null;
     }
-    ['phone-rental-modal', 'npc-chat-modal', 'vending-modal', 'bed-modal'].forEach(id => {
+    ['phone-rental-modal', 'npc-chat-modal', 'vending-modal', 'bed-modal', 'phone-modal'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
     });
@@ -696,14 +771,12 @@ window.closeAllModals = function () {
 // World Interaction ([E] Key)
 // ============================================================================
 function handleInteract() {
-    // 1. Check nearby NPC first
     const nearNpc = getClosestNpc(3.2);
     if (nearNpc) {
         openNpcChat(nearNpc);
         return;
     }
 
-    // 2. Check House Doors
     const houses = getHouses();
     for (let i = 0; i < houses.length; i++) {
         const h = houses[i];
@@ -713,9 +786,10 @@ function handleInteract() {
                     player.cash -= HOUSE_RENT_COST;
                     h.rented = true;
                     if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(h, true);
+                    unlockBadge('renter');
                     showToast(`Rented ${h.name} for $${HOUSE_RENT_COST}!`);
                 } else {
-                    showToast(`${h.name} costs $${HOUSE_RENT_COST} to rent (or check your Phone).`);
+                    showToast(`${h.name} costs $${HOUSE_RENT_COST} to rent (or check your Phone [P]).`);
                 }
             } else if (typeof setHouseDoorOpen === 'function') {
                 setHouseDoorOpen(h, !h.isOpen);
@@ -724,7 +798,6 @@ function handleInteract() {
         }
     }
 
-    // 3. Check Kitchen Vending Machines
     const vms = getVendingMachines();
     for (let i = 0; i < vms.length; i++) {
         if (player.pos.distanceTo(vms[i].pos) < 2.2) {
@@ -733,7 +806,6 @@ function handleInteract() {
         }
     }
 
-    // 4. Check Bedroom Beds
     const beds = getBeds();
     for (let i = 0; i < beds.length; i++) {
         if (player.pos.distanceTo(beds[i].pos) < 2.4) {
@@ -751,18 +823,18 @@ function openVendingMenu() {
         modal.style.display = 'flex';
         return;
     }
-    // Fallback quick purchase if index.html modal is absent
-    if (player.cash >= 15) {
-        player.cash -= 15;
-        addItemToInventory({ id: 'burger', name: 'Burger', icon: '🍔', count: 1 });
-        showToast('Bought Burger ($15)');
+    if (player.cash >= 20) {
+        player.cash -= 20;
+        addItemToInventory({ id: 'soda', name: 'Soda', icon: '🥤', count: 1 });
+        unlockBadge('well_fed');
+        showToast('Bought Soda ($20.00)');
     }
 }
 
 window.buyVendingItem = function (itemType) {
     const catalog = {
-        burger: { id: 'burger', name: 'Burger', icon: '🍔', cost: 15 },
-        soda: { id: 'soda', name: 'Soda', icon: '🥤', cost: 10 },
+        burger: { id: 'burger', name: 'Burger', icon: '🍔', cost: 20 },
+        soda: { id: 'soda', name: 'Soda', icon: '🥤', cost: 20 },
         bandaid: { id: 'bandaid', name: 'Band-Aid', icon: '🩹', cost: 20 }
     };
     const entry = catalog[itemType];
@@ -773,6 +845,7 @@ window.buyVendingItem = function (itemType) {
     }
     if (addItemToInventory({ id: entry.id, name: entry.name, icon: entry.icon, count: 1 })) {
         player.cash -= entry.cost;
+        unlockBadge('well_fed');
         showToast(`Purchased ${entry.name} (-$${entry.cost})`);
     }
 };
@@ -801,7 +874,7 @@ window.startSleepCutscene = function () {
 // ============================================================================
 // Multi-Pass Player Collision Resolution
 // ============================================================================
-function resolveWorldCollisions(prevX, prevZ) {
+function resolveWorldCollisions() {
     const list = getColliders();
     const r = player.radius;
 
@@ -844,17 +917,21 @@ function resolveWorldCollisions(prevX, prevZ) {
 }
 
 // ============================================================================
-// Weather, Lighting, Traffic & Damage Loops
+// Weather, Lighting, Traffic & Bleed-Out Loops
 // ============================================================================
 function updateDayNightAndWeather(dt) {
     timeOfDay = (timeOfDay + dt * 0.12) % 24;
     if (timeOfDay < dt * 0.12) dayCount++;
+
+    const clockEl = document.getElementById('hud-clock') || document.getElementById('phone-time');
+    if (clockEl) clockEl.textContent = formatTime12Hr(timeOfDay);
 
     weatherTimer -= dt;
     if (weatherTimer <= 0) {
         if (weatherState === 'clear') {
             weatherState = Math.random() < 0.55 ? 'rain' : 'storm';
             weatherTimer = 55 + Math.random() * 40;
+            if (weatherState === 'storm') unlockBadge('storm_watcher');
         } else {
             weatherState = 'clear';
             weatherTimer = 85 + Math.random() * 55;
@@ -938,6 +1015,16 @@ function updateDayNightAndWeather(dt) {
     }
 }
 
+function showCarWarningBanner() {
+    const warn = document.getElementById('car-warning') || document.getElementById('incoming-car-banner');
+    if (warn) warn.style.display = 'flex';
+}
+
+function hideCarWarningBanner() {
+    const warn = document.getElementById('car-warning') || document.getElementById('incoming-car-banner');
+    if (warn) warn.style.display = 'none';
+}
+
 function updateCarHazard(dt) {
     if (!carActive) {
         carSpawnTimer -= dt;
@@ -945,6 +1032,7 @@ function updateCarHazard(dt) {
             carActive = true;
             carX = -2.2;
             carZ = -110;
+            carDodgeMashes = 0;
             if (typeof spawnCarOnRoad === 'function') spawnCarOnRoad(carX, carZ);
         }
         return;
@@ -953,14 +1041,31 @@ function updateCarHazard(dt) {
     carZ += carSpeed * dt;
     if (typeof updateCarPosition === 'function') updateCarPosition(carX, carZ);
 
+    // Show "INCOMING CAR! MASH SPACE!" if player is on the road ahead of the car
+    const onRoadNearCar = Math.abs(player.pos.x) < 4.5 && (player.pos.z - carZ) > 0 && (player.pos.z - carZ) < 42;
+    if (onRoadNearCar && !carWarningVisible) {
+        carWarningVisible = true;
+        carDodgeMashes = 0;
+        showCarWarningBanner();
+    } else if (!onRoadNearCar && carWarningVisible) {
+        carWarningVisible = false;
+        hideCarWarningBanner();
+    }
+
     // Hitbox check against player
     if (Math.abs(player.pos.x - carX) < 1.35 && Math.abs(player.pos.z - carZ) < 2.4 && player.pos.y < 1.4) {
-        applyPlayerDamage(85, 'Hit by a speeding car! Use the crosswalks.');
+        carWarningVisible = false;
+        hideCarWarningBanner();
+        player.isBleeding = true;
+        player.bleedTimer = 45.0;
+        applyPlayerDamage(75, 'Hit by a speeding car! Bleeding out — use a Band-Aid!');
         carZ = 120;
     }
 
     if (carZ > 115) {
         carActive = false;
+        carWarningVisible = false;
+        hideCarWarningBanner();
         carSpawnTimer = 14 + Math.random() * 14;
         if (typeof hideCarOnRoad === 'function') hideCarOnRoad();
     }
@@ -971,18 +1076,19 @@ function applyPlayerDamage(amount, reason = '') {
     player.health = Math.max(0, player.health - amount);
     if (reason) showToast(reason);
     if (player.health <= 0) {
-        triggerPlayerDeath(reason || 'You died.');
+        triggerPlayerDeath(reason || 'Your body was buried in the southeast corner.');
     }
 }
 
 function triggerPlayerDeath(reason) {
     player.isDead = true;
     isGameOver = true;
+    player.isBleeding = false;
     closeAllModals();
     if (document.pointerLockElement) document.exitPointerLock();
 
-    const goScreen = document.getElementById('gameover-screen') || document.getElementById('death-screen');
-    const goReason = document.getElementById('gameover-reason') || document.getElementById('death-reason');
+    const goScreen = document.getElementById('death-screen') || document.getElementById('gameover-screen');
+    const goReason = document.getElementById('death-reason') || document.getElementById('gameover-reason');
     if (goReason) goReason.textContent = reason;
     if (goScreen) goScreen.style.display = 'flex';
 }
@@ -990,20 +1096,23 @@ function triggerPlayerDeath(reason) {
 window.respawnPlayer = function () {
     player.isDead = false;
     isGameOver = false;
+    player.isBleeding = false;
     player.health = 100;
     player.stamina = 100;
     player.hunger = 85;
     player.thirst = 85;
     const grave = typeof GRAVE_POS !== 'undefined' ? GRAVE_POS : new THREE.Vector3(35.5, 0, 35.5);
     player.pos.set(grave.x, 0.14, grave.z + 0.5);
+    initCameraRig();
     if (typeof spawnDirtBurst === 'function') spawnDirtBurst();
+    unlockBadge('reborn');
 
-    const goScreen = document.getElementById('gameover-screen') || document.getElementById('death-screen');
+    const goScreen = document.getElementById('death-screen') || document.getElementById('gameover-screen');
     if (goScreen) goScreen.style.display = 'none';
 };
 
 // ============================================================================
-// HUD, Prompts & Hotbar Rendering
+// HUD, Prompts & Universal Hotbar Rendering
 // ============================================================================
 let toastTimeout = null;
 function showToast(msg) {
@@ -1011,7 +1120,7 @@ function showToast(msg) {
     if (!el) {
         el = document.createElement('div');
         el.id = 'game-toast';
-        el.style.cssText = 'position:fixed;top:76px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.88);color:#f8fafc;padding:8px 16px;border-radius:999px;font-family:system-ui,sans-serif;font-size:13px;font-weight:600;border:1px solid #334155;z-index:40;pointer-events:none;transition:opacity 0.2s;';
+        el.style.cssText = 'position:fixed;top:76px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.88);color:#f8fafc;padding:8px 16px;border-radius:999px;font-family:system-ui,sans-serif;font-size:13px;font-weight:600;border:1px solid #334155;z-index:45;pointer-events:none;transition:opacity 0.2s;';
         document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -1082,31 +1191,63 @@ function updateHudBars() {
         ['thirst', player.thirst]
     ];
     mapBars.forEach(([key, val]) => {
-        const bar = document.getElementById(`${key}-bar`);
-        const txt = document.getElementById(`${key}-val`);
+        const bar = document.getElementById(`${key}-bar`) || document.getElementById(`bar-${key}`);
+        const txt = document.getElementById(`${key}-val`) || document.getElementById(`val-${key}`);
         if (bar) bar.style.width = `${Math.max(0, Math.min(100, val))}%`;
         if (txt) txt.textContent = Math.round(val);
     });
+
+    const bleedBanner = document.getElementById('bleed-banner') || document.getElementById('bleeding-banner');
+    const bleedTimerEl = document.getElementById('bleed-timer');
+    if (bleedBanner) {
+        bleedBanner.style.display = player.isBleeding ? 'flex' : 'none';
+    }
+    if (bleedTimerEl && player.isBleeding) {
+        bleedTimerEl.textContent = `${player.bleedTimer.toFixed(1)}s`;
+    }
 }
 
 function renderHotbarUI() {
     const container = document.getElementById('hotbar');
     if (!container) return;
-    const slots = container.querySelectorAll('.hotbar-slot');
-    if (slots.length === 10) {
-        slots.forEach((slotEl, idx) => {
-            slotEl.classList.toggle('active', idx === selectedSlot);
-            const item = inventory[idx];
-            const iconEl = slotEl.querySelector('.slot-icon');
-            const labelEl = slotEl.querySelector('.slot-label');
-            if (iconEl) iconEl.textContent = item ? item.icon : '';
-            if (labelEl) labelEl.textContent = item ? (item.count > 1 ? `${item.name} (${item.count})` : item.name) : '';
-        });
+
+    let slots = container.querySelectorAll('.hotbar-slot, .slot');
+    if (slots.length !== 10) {
+        // Fallback: build 10 clean slots if container has different child structure
+        container.innerHTML = '';
+        for (let i = 0; i < 10; i++) {
+            const keyNum = i === 9 ? 0 : i + 1;
+            const slot = document.createElement('div');
+            slot.className = 'hotbar-slot slot';
+            slot.innerHTML = `<span class="slot-num">${keyNum}</span><span class="slot-icon"></span><span class="slot-label"></span>`;
+            container.appendChild(slot);
+        }
+        slots = container.querySelectorAll('.hotbar-slot');
     }
+
+    slots.forEach((slotEl, idx) => {
+        slotEl.classList.toggle('active', idx === selectedSlot);
+        slotEl.classList.toggle('selected', idx === selectedSlot);
+        const item = inventory[idx];
+        const keyNum = idx === 9 ? 0 : idx + 1;
+        const iconEl = slotEl.querySelector('.slot-icon, .icon');
+        const labelEl = slotEl.querySelector('.slot-label, .name, .label');
+
+        if (iconEl && labelEl) {
+            iconEl.textContent = item ? item.icon : '';
+            labelEl.textContent = item ? (item.count > 1 ? `${item.name} (${item.count})` : item.name) : '';
+        } else {
+            slotEl.innerHTML = `
+                <span style="position:absolute;top:3px;left:5px;font-size:10px;opacity:0.7;">${keyNum}</span>
+                <div style="font-size:20px;line-height:1.1;margin-top:4px;">${item ? item.icon : ''}</div>
+                <div style="font-size:10px;font-weight:600;margin-top:2px;">${item ? (item.count > 1 ? `${item.name} x${item.count}` : item.name) : ''}</div>
+            `;
+        }
+    });
 }
 
 // ============================================================================
-// Main Frame Update & Game Start Entrypoint
+// Main Frame Update & Auto-Hooked Game Start Entrypoint
 // ============================================================================
 let lastFrameTime = performance.now();
 
@@ -1129,10 +1270,13 @@ function updatePlayer(dt) {
     }
 
     const isMoving = moveDir.lengthSq() > 0.001;
-    if (isMoving) moveDir.normalize();
+    if (isMoving) {
+        moveDir.normalize();
+        unlockBadge('first_steps');
+    }
 
-    const wantsSprint = (keys['ShiftLeft'] || keys['ShiftRight']) && isMoving && player.stamina > 2 && !activeModal;
-    const speed = wantsSprint ? 6.6 : 3.9;
+    const wantsSprint = (keys['ShiftLeft'] || keys['ShiftRight']) && isMoving && player.stamina > 2 && !activeModal && !player.isCrouching;
+    const speed = player.isCrouching ? 2.1 : (wantsSprint ? 6.6 : 3.9);
 
     if (wantsSprint) {
         player.stamina = Math.max(0, player.stamina - 18 * dt);
@@ -1140,15 +1284,11 @@ function updatePlayer(dt) {
         player.stamina = Math.min(player.maxStamina, player.stamina + 11 * dt);
     }
 
-    // Jump & Gravity
-    if (!activeModal && keys['Space'] && player.onGround) {
+    if (!activeModal && keys['Space'] && !carWarningVisible && player.onGround) {
         player.vel.y = 6.2;
         player.onGround = false;
     }
     player.vel.y -= 18 * dt;
-
-    const prevX = player.pos.x;
-    const prevZ = player.pos.z;
 
     player.pos.x += moveDir.x * speed * dt;
     player.pos.z += moveDir.z * speed * dt;
@@ -1161,19 +1301,29 @@ function updatePlayer(dt) {
         player.onGround = true;
     }
 
-    resolveWorldCollisions(prevX, prevZ);
+    resolveWorldCollisions();
 
-    // Hunger & Thirst drain
+    // Bleeding, Hunger & Thirst drain
+    if (player.isBleeding) {
+        player.bleedTimer -= dt;
+        applyPlayerDamage(2.2 * dt, '');
+        if (player.bleedTimer <= 0) {
+            triggerPlayerDeath('Bled out! Your body was buried in the southeast corner.');
+        }
+    }
+
     player.hunger = Math.max(0, player.hunger - 0.35 * dt);
     player.thirst = Math.max(0, player.thirst - 0.5 * dt);
     if (player.hunger <= 0 || player.thirst <= 0) {
         applyPlayerDamage(1.8 * dt, '');
     }
 
-    // Update 3D Player Rig & Camera
+    const eyeOffset = player.isCrouching ? 1.05 : 1.54;
+
     if (playerRig.built) {
         playerRig.root.position.copy(player.pos);
         playerRig.root.rotation.y = player.yaw + Math.PI;
+        playerRig.root.scale.y = player.isCrouching ? 0.72 : 1.0;
 
         if (isMoving) {
             player.walkCycle += dt * (wantsSprint ? 13 : 8.5);
@@ -1189,7 +1339,6 @@ function updatePlayer(dt) {
             playerRig.rightArm.rotation.x = (inventory[selectedSlot] && inventory[selectedSlot].id === 'flashlight') ? -1.15 : playerRig.rightArm.rotation.x * 0.82;
         }
 
-        // Aim flashlight target forward
         const aimDir = new THREE.Vector3(
             -Math.sin(player.yaw) * Math.cos(player.pitch),
             Math.sin(player.pitch),
@@ -1198,8 +1347,10 @@ function updatePlayer(dt) {
         playerRig.spotTarget.position.copy(camera.position).addScaledVector(aimDir, 12);
     }
 
-    camera.position.set(player.pos.x, player.pos.y + 1.54, player.pos.z);
-    camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+    if (typeof camera !== 'undefined') {
+        camera.position.set(player.pos.x, player.pos.y + eyeOffset, player.pos.z);
+        camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+    }
 }
 
 function gameLoop(now) {
@@ -1227,15 +1378,18 @@ function gameLoop(now) {
 }
 
 window.startGame = function (selectedName, selectedGender) {
-    const nameInput = document.getElementById('player-name-input');
-    const genderInput = document.getElementById('player-gender-select');
+    if (gameStarted) return;
+
+    const nameInput = document.getElementById('player-name-input') || document.getElementById('name-input') || document.querySelector('#start-screen input[type="text"]');
+    const genderInput = document.getElementById('player-gender-select') || document.getElementById('gender-select') || document.querySelector('#start-screen select');
+
     if (selectedName) player.name = selectedName;
     else if (nameInput && nameInput.value.trim()) player.name = nameInput.value.trim();
 
     if (selectedGender) player.gender = selectedGender;
     else if (genderInput) player.gender = genderInput.value;
 
-    const startScreen = document.getElementById('start-screen');
+    const startScreen = document.getElementById('start-screen') || document.getElementById('menu-screen');
     if (startScreen) startScreen.style.display = 'none';
 
     buildRig();
@@ -1254,5 +1408,25 @@ window.startGame = function (selectedName, selectedGender) {
         canvas.requestPointerLock();
     }
 };
+
+// Auto-bind any Start button or Rebirth button in site.html even if it has a custom ID
+document.addEventListener('DOMContentLoaded', () => {
+    initCameraRig();
+    renderHotbarUI();
+
+    const startScreen = document.getElementById('start-screen') || document.getElementById('menu-screen');
+    if (startScreen) {
+        startScreen.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => window.startGame());
+        });
+    }
+
+    const deathScreen = document.getElementById('death-screen') || document.getElementById('gameover-screen');
+    if (deathScreen) {
+        deathScreen.querySelectorAll('button').forEach(btn => {
+            btn.addEventListener('click', () => window.respawnPlayer());
+        });
+    }
+});
 
 requestAnimationFrame(gameLoop);
