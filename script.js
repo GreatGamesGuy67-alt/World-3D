@@ -496,7 +496,6 @@ function ensureDynamicModalsExist() {
                 <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:10px;margin-bottom:10px;">
                     <div>
                         <div id="npc-chat-title" style="font-size:17px;font-weight:700;">NPC Name</div>
-                        <div id="npc-chat-objective" style="font-size:12px;color:#fbbf24;margin-top:2px;">Objective: ...</div>
                     </div>
                     <button onclick="closeAllModals()" style="background:#1e293b;color:#cbd5e1;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-weight:600;">Leave</button>
                 </div>
@@ -593,7 +592,7 @@ window.phoneCancelRent = function (houseId) {
 };
 
 // ============================================================================
-// NPC Proximity Chat & Objective Fulfillment System
+// NPC Proximity Chat System (Objectives Hidden)
 // ============================================================================
 function getClosestNpc(maxDist = 3.2) {
     const npcs = getNpcs();
@@ -632,7 +631,6 @@ function renderNpcChatModal() {
 
     const roleDisplay = npc.role === 'cop' ? 'Cop' : npc.role === 'medic' ? 'Medic' : (npc.isBaby ? 'Baby' : (npc.gender === 'female' ? 'Girl' : 'Boy'));
     document.getElementById('npc-chat-title').textContent = `${npc.name} (${roleDisplay})`;
-    document.getElementById('npc-chat-objective').textContent = `Objective: ${npc.objectiveLabel}${npc.objectiveDone ? ' ✅' : ''}`;
 
     const historyEl = document.getElementById('npc-chat-history');
     historyEl.innerHTML = npc.chatLog.map(msg => {
@@ -648,13 +646,13 @@ function renderNpcChatModal() {
 
     const choicesEl = document.getElementById('npc-chat-choices');
     const buttons = [
-        `<button onclick="handleNpcChoice('objective')" style="background:#334155;color:#f8fafc;border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">Ask about objective</button>`,
+        `<button onclick="handleNpcChoice('chat')" style="background:#334155;color:#f8fafc;border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">What are you up to?</button>`,
         `<button onclick="handleNpcChoice('weather')" style="background:#334155;color:#f8fafc;border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">How's the neighborhood?</button>`
     ];
 
     if (!npc.objectiveDone && npc.role === 'citizen' && !npc.isBaby) {
         if (npc.objectiveType === 'rent_house') {
-            buttons.push(`<button onclick="handleNpcChoice('offer_rent')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Lease a House (+$${HOUSE_SUBLEASE_PAYOUT})</button>`);
+            buttons.push(`<button onclick="handleNpcChoice('offer_rent')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Offer Rental House (+$${HOUSE_SUBLEASE_PAYOUT})</button>`);
         } else if (npc.objectiveType === 'need_bandaid') {
             buttons.push(`<button onclick="handleNpcChoice('give_bandaid')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Give Band-Aid (+$45)</button>`);
         } else if (npc.objectiveType === 'need_snack') {
@@ -669,7 +667,7 @@ window.handleNpcChoice = function (choice) {
     const npc = activeChatNpc;
     if (!npc) return;
 
-    if (choice === 'objective') {
+    if (choice === 'chat') {
         npc.chatLog.push({ sender: player.name, text: 'What are you up to right now?' });
         npc.chatLog.push({ sender: npc.name, text: npc.objectiveDetail });
     } else if (choice === 'weather') {
@@ -689,7 +687,6 @@ window.handleNpcChoice = function (choice) {
             if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(vacant, true);
             player.cash += HOUSE_SUBLEASE_PAYOUT;
             npc.objectiveDone = true;
-            npc.objectiveLabel = `Moved into ${vacant.name}`;
             unlockBadge('landlord');
             if (typeof assignNpcHomeWaypoint === 'function') assignNpcHomeWaypoint(npc, vacant);
             npc.chatLog.push({ sender: npc.name, text: `Awesome! Moving into ${vacant.name} right now. Here's $${HOUSE_SUBLEASE_PAYOUT} for the lease!` });
@@ -700,10 +697,9 @@ window.handleNpcChoice = function (choice) {
         if (removeItemById('bandaid', 1)) {
             player.cash += 45;
             npc.objectiveDone = true;
-            npc.objectiveLabel = 'Patched up & feeling great';
             unlockBadge('helper');
             npc.chatLog.push({ sender: npc.name, text: 'Thank you so much! That really helps. Here is $45 for your trouble.' });
-            showToast('Completed NPC Objective (+$45)');
+            showToast('Received $45 reward!');
         } else {
             npc.chatLog.push({ sender: npc.name, text: 'You do not have a Band-Aid in your hotbar right now—check a kitchen vending machine!' });
         }
@@ -712,10 +708,9 @@ window.handleNpcChoice = function (choice) {
         if (removeItemById('burger', 1) || removeItemById('soda', 1)) {
             player.cash += 40;
             npc.objectiveDone = true;
-            npc.objectiveLabel = 'Enjoyed a fresh snack';
             unlockBadge('helper');
             npc.chatLog.push({ sender: npc.name, text: 'You are a lifesaver! Here is $40 for grabbing that for me.' });
-            showToast('Completed NPC Objective (+$40)');
+            showToast('Received $40 reward!');
         } else {
             npc.chatLog.push({ sender: npc.name, text: 'You do not have a Burger or Soda on you yet! Try a vending machine inside a rented house.' });
         }
@@ -743,7 +738,7 @@ window.submitNpcCustomChat = function (e) {
         reply = `Hey ${player.name}! ${npc.objectiveDetail}`;
     } else if (lower.includes('rent') || lower.includes('house')) {
         reply = npc.objectiveType === 'rent_house' && !npc.objectiveDone
-            ? 'Yes! Click "Lease a House" above if there is a vacant house available.'
+            ? 'Yes! Click "Offer Rental House" above if there is a vacant house available.'
             : 'You can manage all your rentals anytime from your Phone app!';
     }
 
@@ -1041,7 +1036,6 @@ function updateCarHazard(dt) {
     carZ += carSpeed * dt;
     if (typeof updateCarPosition === 'function') updateCarPosition(carX, carZ);
 
-    // Show "INCOMING CAR! MASH SPACE!" if player is on the road ahead of the car
     const onRoadNearCar = Math.abs(player.pos.x) < 4.5 && (player.pos.z - carZ) > 0 && (player.pos.z - carZ) < 42;
     if (onRoadNearCar && !carWarningVisible) {
         carWarningVisible = true;
@@ -1052,7 +1046,6 @@ function updateCarHazard(dt) {
         hideCarWarningBanner();
     }
 
-    // Hitbox check against player
     if (Math.abs(player.pos.x - carX) < 1.35 && Math.abs(player.pos.z - carZ) < 2.4 && player.pos.y < 1.4) {
         carWarningVisible = false;
         hideCarWarningBanner();
@@ -1145,7 +1138,7 @@ function updateInteractionPrompt() {
 
     const nearNpc = getClosestNpc(3.2);
     if (nearNpc) {
-        promptEl.textContent = `[E] Chat with ${nearNpc.name} (${nearNpc.objectiveLabel})`;
+        promptEl.textContent = `[E] Talk to ${nearNpc.name}`;
         promptEl.style.display = 'block';
         return;
     }
@@ -1213,7 +1206,6 @@ function renderHotbarUI() {
 
     let slots = container.querySelectorAll('.hotbar-slot, .slot');
     if (slots.length !== 10) {
-        // Fallback: build 10 clean slots if container has different child structure
         container.innerHTML = '';
         for (let i = 0; i < 10; i++) {
             const keyNum = i === 9 ? 0 : i + 1;
@@ -1303,7 +1295,6 @@ function updatePlayer(dt) {
 
     resolveWorldCollisions();
 
-    // Bleeding, Hunger & Thirst drain
     if (player.isBleeding) {
         player.bleedTimer -= dt;
         applyPlayerDamage(2.2 * dt, '');
@@ -1409,7 +1400,6 @@ window.startGame = function (selectedName, selectedGender) {
     }
 };
 
-// Auto-bind any Start button or Rebirth button in site.html even if it has a custom ID
 document.addEventListener('DOMContentLoaded', () => {
     initCameraRig();
     renderHotbarUI();
