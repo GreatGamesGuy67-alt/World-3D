@@ -1,9 +1,9 @@
 // ============================================================================
-// script.js — Core Player Rig, Physics, Weather, Day/Night, Phone Apps,
-//             Badges, Car Dodge, NPC Proximity Chat & Rental Manager
+// script.js — Core Player Rig, Physics, Weather, Day/Night, Built-In Phone Apps
+//             (Clock, Weather, Wallet, Badges, HomeRent), Car QTE & NPC Chat
 // ============================================================================
 
-let gameStarted = false;
+let gameStarted = true;
 let isGameOver = false;
 let isPaused = false;
 let isSleeping = false;
@@ -19,7 +19,7 @@ function getNpcs() { return typeof NPCS !== 'undefined' ? NPCS : []; }
 
 // Player Profile & Stats
 const player = {
-    name: 'Timmy',
+    name: 'Player',
     gender: 'male',
     pos: new THREE.Vector3(0, 0.14, 6),
     vel: new THREE.Vector3(0, 0, 0),
@@ -44,7 +44,6 @@ const player = {
     isDead: false
 };
 
-// Place camera at eye level immediately so it never renders underneath y = 0
 if (typeof camera !== 'undefined') {
     camera.position.set(player.pos.x, player.pos.y + 1.54, player.pos.z);
     camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
@@ -68,47 +67,61 @@ let weatherTimer = 95;
 let lightningCooldown = 14;
 let lightningFlashIntensity = 0;
 
-// Traffic / Car Hazard & Spacebar Dodge State
+// Traffic / Car Hazard & QTE Spacebar Dodge State
 let carActive = false;
 let carX = -2.2;
 let carZ = -110;
 let carSpeed = 24;
 let carSpawnTimer = 18;
-let carDodgeMashes = 0;
-let carWarningVisible = false;
+let qteActive = false;
+let qteProgress = 24;
 
-// Badges Tracking (9 Badges)
+// Wallet Transaction History
+const walletTransactions = [
+    { label: 'Starting Card Balance', amount: '+$250.00', positive: true }
+];
+
+function recordTransaction(label, amountStr, positive) {
+    walletTransactions.unshift({ label, amount: amountStr, positive });
+    if (walletTransactions.length > 25) walletTransactions.pop();
+    renderWalletApp();
+}
+
+// 9 Badges Catalog
 const unlockedBadges = new Set();
-const BADGE_DEFS = {
-    first_steps: 'First Steps in Town',
-    renter: 'Homeowner / Tenant',
-    landlord: 'Neighborhood Landlord',
-    neighbor_chat: 'Friendly Neighbor',
-    helper: 'Helping Hand',
-    survivor: 'Close Call Survivor',
-    storm_watcher: 'Storm Chaser',
-    well_fed: 'Vending Regular',
-    reborn: 'Back From The Grave'
-};
+const BADGE_CATALOG = [
+    { id: 'first_steps', icon: '👟', title: 'First Steps', desc: 'Take your first walk around the neighborhood.' },
+    { id: 'renter', icon: '🏠', title: 'Tenant', desc: 'Rent a house using your Phone or front door.' },
+    { id: 'landlord', icon: '🔑', title: 'Landlord', desc: 'Lease a vacant house to a neighbor.' },
+    { id: 'neighbor_chat', icon: '💬', title: 'Friendly Neighbor', desc: 'Start a conversation with a resident.' },
+    { id: 'helper', icon: '🤝', title: 'Helping Hand', desc: 'Give a neighbor a Band-Aid or snack.' },
+    { id: 'survivor', icon: '⚡', title: 'Close Call', desc: 'Dodge an oncoming car in the QTE.' },
+    { id: 'storm_watcher', icon: '⛈️', title: 'Storm Chaser', desc: 'Survive a thunderstorm outside.' },
+    { id: 'well_fed', icon: '🍔', title: 'Vending Regular', desc: 'Buy an item from a kitchen vending machine.' },
+    { id: 'reborn', icon: '🪦', title: 'Reborn', desc: 'Rise again from the southeast graveyard.' }
+];
 
-function unlockBadge(badgeKey) {
-    if (unlockedBadges.has(badgeKey) || !BADGE_DEFS[badgeKey]) return;
-    unlockedBadges.add(badgeKey);
-    const title = BADGE_DEFS[badgeKey];
+function unlockBadge(badgeId) {
+    if (unlockedBadges.has(badgeId)) return;
+    const def = BADGE_CATALOG.find(b => b.id === badgeId);
+    if (!def) return;
+    unlockedBadges.add(badgeId);
 
-    const popup = document.getElementById('badge-popup') || document.getElementById('badge-toast');
-    const nameEl = document.getElementById('badge-name') || document.getElementById('badge-popup-name');
-    if (nameEl) nameEl.textContent = title;
-    if (popup) {
-        popup.style.display = 'flex';
-        popup.classList.add('show');
-        setTimeout(() => {
-            popup.classList.remove('show');
-            popup.style.display = 'none';
+    const toast = document.getElementById('badge-toast');
+    if (toast) {
+        const textNodes = toast.querySelectorAll('div, span');
+        if (textNodes.length >= 2) {
+            textNodes[textNodes.length - 1].textContent = def.title;
+        }
+        toast.style.display = 'flex';
+        clearTimeout(toast._hideTimer);
+        toast._hideTimer = setTimeout(() => {
+            toast.style.display = 'none';
         }, 3200);
     } else {
-        showToast(`🏆 Badge Unlocked: ${title}`);
+        showToast(`🏆 Badge Unlocked: ${def.title}`);
     }
+    renderBadgesApp();
 }
 
 // Active UI Modal State
@@ -196,7 +209,6 @@ function buildRig() {
     playerRig.leftLeg = createLeg(-1);
     playerRig.rightLeg = createLeg(1);
 
-    // Held Flashlight
     const flGroup = new THREE.Group();
     const flBody = new THREE.Mesh(
         new THREE.CylinderGeometry(0.035, 0.035, 0.22, 10),
@@ -263,9 +275,26 @@ function updateHeldItemVisuals() {
 }
 
 // ============================================================================
-// Input Handling (Keyboard + Pointer Lock + Car Dodge + Modals)
+// Input Handling (Keyboard + Pointer Lock + Car QTE Mash + Touch Controls)
 // ============================================================================
 const keys = {};
+
+function mashCarQte() {
+    if (!qteActive) return;
+    qteProgress = Math.min(100, qteProgress + 22);
+    const fill = document.getElementById('qte-progress-fill');
+    if (fill) fill.style.width = `${qteProgress}%`;
+
+    if (qteProgress >= 100) {
+        stopCarQte();
+        const sidePush = player.pos.x >= 0 ? 2.5 : -2.5;
+        player.pos.x += sidePush;
+        player.vel.y = 4.5;
+        player.onGround = false;
+        unlockBadge('survivor');
+        showToast('Dodged the oncoming car!');
+    }
+}
 
 window.addEventListener('keydown', (e) => {
     const code = e.code;
@@ -288,7 +317,6 @@ window.addEventListener('keydown', (e) => {
 
     if (activeModal) return;
 
-    // Hotbar number keys 1..9, 0
     if (code.startsWith('Digit')) {
         const num = parseInt(code.replace('Digit', ''), 10);
         const idx = num === 0 ? 9 : num - 1;
@@ -297,25 +325,15 @@ window.addEventListener('keydown', (e) => {
 
     if (code === 'KeyF') toggleFlashlight();
     if (code === 'KeyE') handleInteract();
-    if (code === 'KeyP') openPhoneApp();
+    if (code === 'KeyP') togglePhoneModal();
 
     if (code === 'KeyC' || code === 'ControlLeft') {
         player.isCrouching = !player.isCrouching;
     }
 
-    // Mash Spacebar to dodge incoming car!
-    if (code === 'Space' && carWarningVisible) {
-        carDodgeMashes++;
-        if (carDodgeMashes >= 4) {
-            carWarningVisible = false;
-            hideCarWarningBanner();
-            const sidePush = player.pos.x >= 0 ? 2.4 : -2.4;
-            player.pos.x += sidePush;
-            player.vel.y = 4.5;
-            player.onGround = false;
-            unlockBadge('survivor');
-            showToast('Dodged the oncoming car!');
-        }
+    if (code === 'Space' && qteActive) {
+        e.preventDefault();
+        mashCarQte();
     }
 });
 
@@ -331,6 +349,7 @@ window.addEventListener('wheel', (e) => {
 
 window.addEventListener('mousedown', (e) => {
     if (!gameStarted || isGameOver || activeModal) return;
+    if (e.target && e.target.id !== 'game-canvas') return;
     const canvas = document.getElementById('game-canvas');
     if (canvas && document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
@@ -362,6 +381,13 @@ function selectHotbarSlot(idx) {
     selectedSlot = idx;
     updateHeldItemVisuals();
     renderHotbarUI();
+
+    const item = inventory[selectedSlot];
+    if (item && item.id === 'phone') {
+        openPhoneModal();
+    } else if (activeModal === 'phone') {
+        closeAllModals();
+    }
 }
 
 function toggleFlashlight() {
@@ -369,6 +395,7 @@ function toggleFlashlight() {
     if (!item || item.id !== 'flashlight') return;
     flashlightOn = !flashlightOn;
     playerRig.spotLight.intensity = flashlightOn ? 3.2 : 0;
+    renderHotbarUI();
 }
 
 function useEquippedItem() {
@@ -378,7 +405,7 @@ function useEquippedItem() {
     if (item.id === 'flashlight') {
         toggleFlashlight();
     } else if (item.id === 'phone') {
-        openPhoneApp();
+        togglePhoneModal();
     } else if (item.id === 'bandaid') {
         if (player.health < player.maxHealth || player.isBleeding) {
             player.health = Math.min(player.maxHealth, player.health + 30);
@@ -448,7 +475,7 @@ function removeItemById(itemId, amount = 1) {
 }
 
 // ============================================================================
-// Phone Apps & Rental Manager UI (Clock, Weather, Badges + HomeRent)
+// Built-In Smartphone Modal Integration (Clock, Weather, Wallet, Badges, Rentals)
 // ============================================================================
 const HOUSE_RENT_COST = 75;
 const HOUSE_SUBLEASE_PAYOUT = 110;
@@ -463,92 +490,143 @@ function formatTime12Hr(hoursFloat) {
     return `${String(hh).padStart(2, '0')}:${mm} ${ampm}`;
 }
 
-function ensureDynamicModalsExist() {
-    if (!document.getElementById('phone-rental-modal')) {
-        const phoneDiv = document.createElement('div');
-        phoneDiv.id = 'phone-rental-modal';
-        phoneDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:60;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
-        phoneDiv.innerHTML = `
-            <div style="background:#0f172a;border:2px solid #334155;border-radius:24px;width:min(420px,92vw);max-height:85vh;overflow-y:auto;padding:20px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
-                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:12px;margin-bottom:12px;">
-                    <div>
-                        <div style="font-size:18px;font-weight:700;">📱 SmartPhone • HomeRent</div>
-                        <div id="phone-balance-label" style="font-size:13px;color:#38bdf8;margin-top:2px;">Card Balance: $250 • 08:00 AM</div>
-                    </div>
-                    <button onclick="closeAllModals()" style="background:#1e293b;color:#cbd5e1;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-weight:600;">Close</button>
-                </div>
-                <div id="phone-status-strip" style="display:flex;gap:8px;margin-bottom:12px;font-size:12px;">
-                    <span id="phone-weather-pill" style="background:#1e293b;padding:5px 10px;border-radius:999px;color:#fde047;">☀ Clear Sky</span>
-                    <span id="phone-badges-pill" style="background:#1e293b;padding:5px 10px;border-radius:999px;color:#a78bfa;">🏆 Badges: 0 / 9</span>
-                </div>
-                <div id="phone-house-list" style="display:flex;flex-direction:column;gap:10px;"></div>
-            </div>
+function setupBuiltInPhone() {
+    const phoneModal = document.getElementById('phone-modal');
+    if (!phoneModal) return;
+
+    const phoneHome = document.getElementById('phone-home');
+    const phoneScreen = phoneModal.querySelector('.phone-screen');
+
+    // Inject HomeRent App icon into #phone-home if not already present
+    if (phoneHome && !document.getElementById('app-icon-rentals')) {
+        const btn = document.createElement('div');
+        btn.id = 'app-icon-rentals';
+        btn.className = 'app-icon-btn';
+        btn.innerHTML = `
+            <div class="app-icon-box" style="background:linear-gradient(135deg,#059669,#10b981);">🏠</div>
+            <span style="font-size:11px;font-weight:700;color:#f8fafc;">Rentals</span>
         `;
-        document.body.appendChild(phoneDiv);
+        btn.addEventListener('click', () => openPhoneSubApp('rentals'));
+        phoneHome.appendChild(btn);
     }
 
-    if (!document.getElementById('npc-chat-modal')) {
-        const chatDiv = document.createElement('div');
-        chatDiv.id = 'npc-chat-modal';
-        chatDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:60;align-items:center;justify-content:center;font-family:system-ui,sans-serif;';
-        chatDiv.innerHTML = `
-            <div style="background:#0f172a;border:2px solid #334155;border-radius:18px;width:min(460px,94vw);padding:18px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
-                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:10px;margin-bottom:10px;">
-                    <div>
-                        <div id="npc-chat-title" style="font-size:17px;font-weight:700;">NPC Name</div>
-                    </div>
-                    <button onclick="closeAllModals()" style="background:#1e293b;color:#cbd5e1;border:none;border-radius:10px;padding:6px 12px;cursor:pointer;font-weight:600;">Leave</button>
-                </div>
-                <div id="npc-chat-history" style="background:#020617;border:1px solid #1e293b;border-radius:12px;padding:10px;height:185px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;font-size:13px;margin-bottom:10px;"></div>
-                <div id="npc-chat-choices" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
-                <form onsubmit="submitNpcCustomChat(event)" style="display:flex;gap:6px;">
-                    <input id="npc-chat-input" type="text" placeholder="Say something to neighbor..." autocomplete="off" style="flex:1;background:#1e293b;border:1px solid #334155;border-radius:10px;padding:8px 12px;color:#f8fafc;font-size:13px;outline:none;" />
-                    <button type="submit" style="background:#2563eb;color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;">Send</button>
-                </form>
+    // Inject Rentals App View inside .phone-screen
+    if (phoneScreen && !document.getElementById('app-rentals')) {
+        const view = document.createElement('div');
+        view.id = 'app-rentals';
+        view.className = 'app-view';
+        view.innerHTML = `
+            <div class="app-header">
+                <button class="app-back-btn" id="rentals-back-btn">‹ Home</button>
+                <span style="font-size:13px;font-weight:800;">HomeRent</span>
+                <span id="rentals-cash-pill" style="font-size:11px;font-weight:700;color:#34d399;">$${player.cash}</span>
             </div>
+            <div id="phone-house-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:7px;padding-right:2px;"></div>
         `;
-        document.body.appendChild(chatDiv);
+        phoneScreen.appendChild(view);
+        document.getElementById('rentals-back-btn').addEventListener('click', showPhoneHome);
     }
+
+    // Bind existing home screen app buttons & back buttons
+    if (phoneHome) {
+        phoneHome.querySelectorAll('.app-icon-btn').forEach(btn => {
+            if (btn.id === 'app-icon-rentals') return;
+            const label = btn.textContent.toLowerCase();
+            btn.addEventListener('click', () => {
+                if (label.includes('clock')) openPhoneSubApp('clock');
+                else if (label.includes('weather')) openPhoneSubApp('weather');
+                else if (label.includes('badge')) openPhoneSubApp('badges');
+                else if (label.includes('wallet') || label.includes('card') || label.includes('bank')) openPhoneSubApp('wallet');
+            });
+        });
+    }
+
+    phoneModal.querySelectorAll('.app-back-btn').forEach(btn => {
+        btn.addEventListener('click', showPhoneHome);
+    });
+
+    const homeBar = phoneModal.querySelector('.phone-home-bar');
+    if (homeBar) {
+        homeBar.addEventListener('click', () => {
+            if (phoneHome && phoneHome.style.display === 'none') {
+                showPhoneHome();
+            } else {
+                closeAllModals();
+            }
+        });
+    }
+
+    renderBadgesApp();
+    renderWalletApp();
+    renderWeatherApp();
 }
 
-window.openPhoneApp = function () {
-    ensureDynamicModalsExist();
+function showPhoneHome() {
+    const phoneHome = document.getElementById('phone-home');
+    const phoneModal = document.getElementById('phone-modal');
+    if (!phoneModal) return;
+    phoneModal.querySelectorAll('.app-view').forEach(v => { v.style.display = 'none'; });
+    if (phoneHome) phoneHome.style.display = 'grid';
+}
+
+function openPhoneSubApp(appName) {
+    const phoneHome = document.getElementById('phone-home');
+    const phoneModal = document.getElementById('phone-modal');
+    if (!phoneModal) return;
+
+    if (phoneHome) phoneHome.style.display = 'none';
+    phoneModal.querySelectorAll('.app-view').forEach(v => { v.style.display = 'none'; });
+
+    const target = document.getElementById(`app-${appName}`);
+    if (target) target.style.display = 'flex';
+
+    if (appName === 'rentals') renderPhoneRentalList();
+    if (appName === 'badges') renderBadgesApp();
+    if (appName === 'wallet') renderWalletApp();
+    if (appName === 'weather') renderWeatherApp();
+}
+
+window.openPhoneModal = function () {
+    setupBuiltInPhone();
+    const phoneModal = document.getElementById('phone-modal');
+    if (!phoneModal) return;
     activeModal = 'phone';
     if (document.pointerLockElement) document.exitPointerLock();
+    showPhoneHome();
     renderPhoneRentalList();
-    document.getElementById('phone-rental-modal').style.display = 'flex';
+    phoneModal.style.display = 'flex';
+};
+
+window.togglePhoneModal = function () {
+    const phoneModal = document.getElementById('phone-modal');
+    if (phoneModal && phoneModal.style.display === 'flex') {
+        closeAllModals();
+    } else {
+        openPhoneModal();
+    }
 };
 
 function renderPhoneRentalList() {
-    const balEl = document.getElementById('phone-balance-label');
+    const cashPill = document.getElementById('rentals-cash-pill');
     const listEl = document.getElementById('phone-house-list');
-    const wPill = document.getElementById('phone-weather-pill');
-    const bPill = document.getElementById('phone-badges-pill');
-    if (!balEl || !listEl) return;
-
-    balEl.textContent = `Card Balance: $${player.cash} • ${formatTime12Hr(timeOfDay)} (Day ${dayCount})`;
-    if (wPill) {
-        wPill.textContent = weatherState === 'storm' ? '⛈ Thunderstorm' : (weatherState === 'rain' ? '🌧 Rainy' : '☀ Clear Sky');
-    }
-    if (bPill) {
-        bPill.textContent = `🏆 Badges: ${unlockedBadges.size} / 9`;
-    }
+    if (cashPill) cashPill.textContent = `$${player.cash}`;
+    if (!listEl) return;
 
     const houses = getHouses();
     listEl.innerHTML = houses.map(h => {
         const tenantLabel = h.tenantName ? `Tenant: ${h.tenantName}` : (h.rented ? 'Leased to You' : 'Vacant');
         const statusColor = h.rented ? '#4ade80' : '#94a3b8';
         return `
-            <div style="background:#1e293b;border-radius:12px;padding:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                <div>
-                    <div style="font-weight:700;font-size:14px;">${h.name}</div>
-                    <div style="font-size:12px;color:${statusColor};margin-top:2px;">${tenantLabel} • Door: ${h.isOpen ? 'Unlocked/Open' : 'Locked/Closed'}</div>
+            <div style="background:rgba(30,41,59,0.88);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-weight:800;font-size:12px;">${h.name}</span>
+                    <span style="font-size:10px;color:${statusColor};font-weight:700;">${tenantLabel}</span>
                 </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                <div style="display:flex;gap:5px;">
                     ${!h.rented
-                        ? `<button onclick="phoneRentHouse(${h.id})" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Rent ($${HOUSE_RENT_COST})</button>`
-                        : `<button onclick="phoneToggleDoor(${h.id})" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">${h.isOpen ? 'Close Door' : 'Open Door'}</button>
-                           <button onclick="phoneCancelRent(${h.id})" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">End Lease</button>`
+                        ? `<button onclick="phoneRentHouse(${h.id})" style="flex:1;background:#16a34a;color:#fff;border:none;border-radius:7px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">Rent ($${HOUSE_RENT_COST})</button>`
+                        : `<button onclick="phoneToggleDoor(${h.id})" style="flex:1;background:#2563eb;color:#fff;border:none;border-radius:7px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">${h.isOpen ? 'Close Door' : 'Open Door'}</button>
+                           <button onclick="phoneCancelRent(${h.id})" style="background:#dc2626;color:#fff;border:none;border-radius:7px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">End</button>`
                     }
                 </div>
             </div>
@@ -567,6 +645,7 @@ window.phoneRentHouse = function (houseId) {
     house.rented = true;
     house.tenantName = null;
     if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(house, true);
+    recordTransaction(`Rented ${house.name}`, `-$${HOUSE_RENT_COST}.00`, false);
     unlockBadge('renter');
     showToast(`Rented ${house.name} via Phone!`);
     renderPhoneRentalList();
@@ -591,9 +670,78 @@ window.phoneCancelRent = function (houseId) {
     renderPhoneRentalList();
 };
 
+function renderWeatherApp() {
+    const forecastEl = document.getElementById('forecast-list');
+    if (!forecastEl) return;
+    const days = ['Today', 'Day 2', 'Day 3', 'Day 4', 'Day 5', 'Day 6', 'Day 7'];
+    const icons = ['☀️', '⛅', '🌧️', '⛈️', '☀️', '⛅', '☀️'];
+    const temps = ['74°F', '71°F', '65°F', '62°F', '76°F', '73°F', '78°F'];
+    forecastEl.innerHTML = days.map((d, i) => `
+        <div class="forecast-row">
+            <span style="font-weight:700;">${d}</span>
+            <span>${icons[i]}</span>
+            <span style="color:#38bdf8;font-weight:700;">${temps[i]}</span>
+        </div>
+    `).join('');
+}
+
+function renderWalletApp() {
+    const list = document.getElementById('wallet-tx-list');
+    if (!list) return;
+    list.innerHTML = walletTransactions.map(tx => `
+        <div class="wallet-tx-row">
+            <span style="font-size:11px;font-weight:600;color:#e2e8f0;">${tx.label}</span>
+            <span style="font-size:11px;font-weight:800;color:${tx.positive ? '#4ade80' : '#f87171'};">${tx.amount}</span>
+        </div>
+    `).join('');
+}
+
+function renderBadgesApp() {
+    const list = document.getElementById('badges-list');
+    if (!list) return;
+    const summary = document.querySelector('.badges-summary');
+    if (summary) {
+        summary.innerHTML = `<span>Neighborhood Badges</span><span>Unlocked ${unlockedBadges.size} / ${BADGE_CATALOG.length}</span>`;
+    }
+    list.innerHTML = BADGE_CATALOG.map(b => {
+        const isUnlocked = unlockedBadges.has(b.id);
+        return `
+            <div class="badge-item ${isUnlocked ? '' : 'locked'}">
+                <div class="badge-icon">${b.icon}</div>
+                <div class="badge-info">
+                    <div class="badge-title">${b.title} ${isUnlocked ? '✓' : ''}</div>
+                    <div class="badge-desc">${b.desc}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
 // ============================================================================
 // NPC Proximity Chat System (Objectives Hidden)
 // ============================================================================
+function ensureChatModalExists() {
+    if (document.getElementById('npc-chat-modal')) return;
+    const chatDiv = document.createElement('div');
+    chatDiv.id = 'npc-chat-modal';
+    chatDiv.style.cssText = 'display:none;position:fixed;inset:0;background:rgba(2,6,23,0.68);z-index:50;align-items:center;justify-content:center;padding:16px;';
+    chatDiv.innerHTML = `
+        <div style="background:rgba(15,23,42,0.96);border:2px solid #38bdf8;border-radius:18px;width:min(440px,94vw);padding:16px;color:#f8fafc;box-shadow:0 20px 48px rgba(0,0,0,0.65);">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(148,163,184,0.2);padding-bottom:10px;margin-bottom:10px;">
+                <div id="npc-chat-title" style="font-size:16px;font-weight:800;">NPC Name</div>
+                <button onclick="closeAllModals()" style="background:#334155;color:#f8fafc;border:none;border-radius:8px;padding:5px 11px;cursor:pointer;font-weight:700;font-size:12px;">Leave</button>
+            </div>
+            <div id="npc-chat-history" style="background:#020617;border:1px solid #1e293b;border-radius:12px;padding:10px;height:180px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;font-size:13px;margin-bottom:10px;"></div>
+            <div id="npc-chat-choices" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;"></div>
+            <form onsubmit="submitNpcCustomChat(event)" style="display:flex;gap:6px;">
+                <input id="npc-chat-input" type="text" placeholder="Say something..." autocomplete="off" style="flex:1;background:#1e293b;border:1px solid #334155;border-radius:10px;padding:8px 12px;color:#f8fafc;font-size:13px;outline:none;" />
+                <button type="submit" style="background:#0284c7;color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">Send</button>
+            </form>
+        </div>
+    `;
+    document.body.appendChild(chatDiv);
+}
+
 function getClosestNpc(maxDist = 3.2) {
     const npcs = getNpcs();
     let best = null;
@@ -609,7 +757,7 @@ function getClosestNpc(maxDist = 3.2) {
 }
 
 function openNpcChat(npc) {
-    ensureDynamicModalsExist();
+    ensureChatModalExists();
     activeModal = 'chat';
     activeChatNpc = npc;
     npc.isTalking = true;
@@ -636,7 +784,7 @@ function renderNpcChatModal() {
     historyEl.innerHTML = npc.chatLog.map(msg => {
         const isPlayer = msg.sender === player.name;
         return `
-            <div style="align-self:${isPlayer ? 'flex-end' : 'flex-start'};background:${isPlayer ? '#1d4ed8' : '#1e293b'};padding:7px 11px;border-radius:10px;max-width:84%;">
+            <div style="align-self:${isPlayer ? 'flex-end' : 'flex-start'};background:${isPlayer ? '#0284c7' : '#1e293b'};padding:7px 11px;border-radius:10px;max-width:84%;">
                 <div style="font-size:10px;opacity:0.75;margin-bottom:2px;">${msg.sender}</div>
                 <div>${msg.text}</div>
             </div>
@@ -652,11 +800,11 @@ function renderNpcChatModal() {
 
     if (!npc.objectiveDone && npc.role === 'citizen' && !npc.isBaby) {
         if (npc.objectiveType === 'rent_house') {
-            buttons.push(`<button onclick="handleNpcChoice('offer_rent')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Offer Rental House (+$${HOUSE_SUBLEASE_PAYOUT})</button>`);
+            buttons.push(`<button onclick="handleNpcChoice('offer_rent')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">Offer Rental House (+$${HOUSE_SUBLEASE_PAYOUT})</button>`);
         } else if (npc.objectiveType === 'need_bandaid') {
-            buttons.push(`<button onclick="handleNpcChoice('give_bandaid')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Give Band-Aid (+$45)</button>`);
+            buttons.push(`<button onclick="handleNpcChoice('give_bandaid')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">Give Band-Aid (+$45)</button>`);
         } else if (npc.objectiveType === 'need_snack') {
-            buttons.push(`<button onclick="handleNpcChoice('give_snack')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">Give Burger/Soda (+$40)</button>`);
+            buttons.push(`<button onclick="handleNpcChoice('give_snack')" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">Give Burger/Soda (+$40)</button>`);
         }
     }
 
@@ -687,6 +835,7 @@ window.handleNpcChoice = function (choice) {
             if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(vacant, true);
             player.cash += HOUSE_SUBLEASE_PAYOUT;
             npc.objectiveDone = true;
+            recordTransaction(`Leased ${vacant.name} to ${npc.name}`, `+$${HOUSE_SUBLEASE_PAYOUT}.00`, true);
             unlockBadge('landlord');
             if (typeof assignNpcHomeWaypoint === 'function') assignNpcHomeWaypoint(npc, vacant);
             npc.chatLog.push({ sender: npc.name, text: `Awesome! Moving into ${vacant.name} right now. Here's $${HOUSE_SUBLEASE_PAYOUT} for the lease!` });
@@ -697,6 +846,7 @@ window.handleNpcChoice = function (choice) {
         if (removeItemById('bandaid', 1)) {
             player.cash += 45;
             npc.objectiveDone = true;
+            recordTransaction(`Helped ${npc.name}`, '+$45.00', true);
             unlockBadge('helper');
             npc.chatLog.push({ sender: npc.name, text: 'Thank you so much! That really helps. Here is $45 for your trouble.' });
             showToast('Received $45 reward!');
@@ -708,6 +858,7 @@ window.handleNpcChoice = function (choice) {
         if (removeItemById('burger', 1) || removeItemById('soda', 1)) {
             player.cash += 40;
             npc.objectiveDone = true;
+            recordTransaction(`Delivered snack to ${npc.name}`, '+$40.00', true);
             unlockBadge('helper');
             npc.chatLog.push({ sender: npc.name, text: 'You are a lifesaver! Here is $40 for grabbing that for me.' });
             showToast('Received $40 reward!');
@@ -752,13 +903,71 @@ window.closeAllModals = function () {
         activeChatNpc.isTalking = false;
         activeChatNpc = null;
     }
-    ['phone-rental-modal', 'npc-chat-modal', 'vending-modal', 'bed-modal', 'phone-modal'].forEach(id => {
+    ['npc-chat-modal', 'vending-modal', 'bed-modal', 'phone-modal'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
     });
     const canvas = document.getElementById('game-canvas');
     if (canvas && gameStarted && !isGameOver) {
         canvas.requestPointerLock();
+    }
+};
+
+// ============================================================================
+// Vending Machine Modal Integration (#vending-modal)
+// ============================================================================
+const VENDING_CATALOG = [
+    { id: 'soda', name: 'Cold Soda', icon: '🥤', cost: 20, desc: '+45 Thirst, +25 Stamina' },
+    { id: 'burger', name: 'Hot Burger', icon: '🍔', cost: 20, desc: '+40 Hunger, +8 Health' },
+    { id: 'bandaid', name: 'Band-Aid Pack', icon: '🩹', cost: 20, desc: '+30 Health & stops bleeding' }
+];
+
+function renderVendingModal() {
+    const balEl = document.getElementById('vending-balance');
+    const gridEl = document.getElementById('vending-items-grid');
+    if (balEl) balEl.textContent = `$${player.cash.toFixed(2)}`;
+    if (!gridEl) return;
+
+    gridEl.innerHTML = VENDING_CATALOG.map(item => {
+        const canAfford = player.cash >= item.cost;
+        return `
+            <div class="vending-item-row">
+                <div class="vending-item-left">
+                    <div class="vending-item-icon">${item.icon}</div>
+                    <div>
+                        <div class="vending-item-name">${item.name}</div>
+                        <div class="vending-item-desc">${item.desc}</div>
+                    </div>
+                </div>
+                <button class="vending-buy-btn" ${canAfford ? '' : 'disabled'} onclick="buyVendingItem('${item.id}')">$${item.cost}.00</button>
+            </div>
+        `;
+    }).join('');
+}
+
+function openVendingMenu() {
+    const modal = document.getElementById('vending-modal');
+    if (modal) {
+        activeModal = 'vending';
+        if (document.pointerLockElement) document.exitPointerLock();
+        renderVendingModal();
+        modal.style.display = 'flex';
+    }
+}
+
+window.buyVendingItem = function (itemId) {
+    const entry = VENDING_CATALOG.find(i => i.id === itemId);
+    if (!entry) return;
+    if (player.cash < entry.cost) {
+        showToast(`Need $${entry.cost} for ${entry.name}!`);
+        return;
+    }
+    if (addItemToInventory({ id: entry.id, name: entry.name.split(' ').pop(), icon: entry.icon, count: 1 })) {
+        player.cash -= entry.cost;
+        recordTransaction(`Vending: ${entry.name}`, `-$${entry.cost}.00`, false);
+        unlockBadge('well_fed');
+        showToast(`Purchased ${entry.name} (-$${entry.cost}.00)`);
+        renderVendingModal();
     }
 };
 
@@ -781,10 +990,11 @@ function handleInteract() {
                     player.cash -= HOUSE_RENT_COST;
                     h.rented = true;
                     if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(h, true);
+                    recordTransaction(`Rented ${h.name}`, `-$${HOUSE_RENT_COST}.00`, false);
                     unlockBadge('renter');
                     showToast(`Rented ${h.name} for $${HOUSE_RENT_COST}!`);
                 } else {
-                    showToast(`${h.name} costs $${HOUSE_RENT_COST} to rent (or check your Phone [P]).`);
+                    showToast(`${h.name} costs $${HOUSE_RENT_COST} to rent (or check Phone [P]).`);
                 }
             } else if (typeof setHouseDoorOpen === 'function') {
                 setHouseDoorOpen(h, !h.isOpen);
@@ -804,66 +1014,34 @@ function handleInteract() {
     const beds = getBeds();
     for (let i = 0; i < beds.length; i++) {
         if (player.pos.distanceTo(beds[i].pos) < 2.4) {
-            openBedMenu();
+            window.startSleepCutscene();
             return;
         }
-    }
-}
-
-function openVendingMenu() {
-    const modal = document.getElementById('vending-modal');
-    if (modal) {
-        activeModal = 'vending';
-        if (document.pointerLockElement) document.exitPointerLock();
-        modal.style.display = 'flex';
-        return;
-    }
-    if (player.cash >= 20) {
-        player.cash -= 20;
-        addItemToInventory({ id: 'soda', name: 'Soda', icon: '🥤', count: 1 });
-        unlockBadge('well_fed');
-        showToast('Bought Soda ($20.00)');
-    }
-}
-
-window.buyVendingItem = function (itemType) {
-    const catalog = {
-        burger: { id: 'burger', name: 'Burger', icon: '🍔', cost: 20 },
-        soda: { id: 'soda', name: 'Soda', icon: '🥤', cost: 20 },
-        bandaid: { id: 'bandaid', name: 'Band-Aid', icon: '🩹', cost: 20 }
-    };
-    const entry = catalog[itemType];
-    if (!entry) return;
-    if (player.cash < entry.cost) {
-        showToast(`Need $${entry.cost} for ${entry.name}!`);
-        return;
-    }
-    if (addItemToInventory({ id: entry.id, name: entry.name, icon: entry.icon, count: 1 })) {
-        player.cash -= entry.cost;
-        unlockBadge('well_fed');
-        showToast(`Purchased ${entry.name} (-$${entry.cost})`);
-    }
-};
-
-function openBedMenu() {
-    const modal = document.getElementById('bed-modal');
-    if (modal) {
-        activeModal = 'bed';
-        if (document.pointerLockElement) document.exitPointerLock();
-        modal.style.display = 'flex';
-    } else {
-        window.startSleepCutscene();
     }
 }
 
 window.startSleepCutscene = function () {
     closeAllModals();
     isSleeping = true;
-    sleepTimer = 2.4;
+    sleepTimer = 2.2;
+
+    const topLid = document.getElementById('eyelid-top');
+    const botLid = document.getElementById('eyelid-bottom');
+    if (topLid && botLid) {
+        topLid.style.transition = 'height 0.45s ease-in-out';
+        botLid.style.transition = 'height 0.45s ease-in-out';
+        topLid.style.height = '50vh';
+        botLid.style.height = '50vh';
+        setTimeout(() => {
+            topLid.style.height = '0vh';
+            botLid.style.height = '0vh';
+        }, 1650);
+    }
+
     player.stamina = player.maxStamina;
     player.health = Math.min(player.maxHealth, player.health + 35);
     timeOfDay = (timeOfDay + 7) % 24;
-    showToast('Sleeping until morning...');
+    showToast('Slept until morning (+35 HP, Full Stamina)');
 };
 
 // ============================================================================
@@ -912,14 +1090,23 @@ function resolveWorldCollisions() {
 }
 
 // ============================================================================
-// Weather, Lighting, Traffic & Bleed-Out Loops
+// Weather, Lighting, Traffic QTE & Bleed-Out Loops
 // ============================================================================
 function updateDayNightAndWeather(dt) {
+    const prevTime = timeOfDay;
     timeOfDay = (timeOfDay + dt * 0.12) % 24;
-    if (timeOfDay < dt * 0.12) dayCount++;
+    if (timeOfDay < prevTime) dayCount++;
 
-    const clockEl = document.getElementById('hud-clock') || document.getElementById('phone-time');
-    if (clockEl) clockEl.textContent = formatTime12Hr(timeOfDay);
+    const timeStr = formatTime12Hr(timeOfDay);
+    const statusBar = document.querySelector('.phone-status-bar span');
+    if (statusBar) statusBar.textContent = timeStr;
+    const clockTimeEl = document.getElementById('app-clock-time');
+    if (clockTimeEl) clockTimeEl.textContent = timeStr;
+    const clockPhaseEl = document.getElementById('app-clock-phase');
+    if (clockPhaseEl) {
+        const phase = (timeOfDay >= 6 && timeOfDay < 18) ? 'Day' : (timeOfDay >= 18 && timeOfDay < 21 ? 'Evening' : 'Night');
+        clockPhaseEl.textContent = `Day ${dayCount} • ${phase}`;
+    }
 
     weatherTimer -= dt;
     if (weatherTimer <= 0) {
@@ -1010,14 +1197,19 @@ function updateDayNightAndWeather(dt) {
     }
 }
 
-function showCarWarningBanner() {
-    const warn = document.getElementById('car-warning') || document.getElementById('incoming-car-banner');
-    if (warn) warn.style.display = 'flex';
+function startCarQte() {
+    qteActive = true;
+    qteProgress = 24;
+    const overlay = document.getElementById('qte-overlay');
+    const fill = document.getElementById('qte-progress-fill');
+    if (fill) fill.style.width = '24%';
+    if (overlay) overlay.style.display = 'flex';
 }
 
-function hideCarWarningBanner() {
-    const warn = document.getElementById('car-warning') || document.getElementById('incoming-car-banner');
-    if (warn) warn.style.display = 'none';
+function stopCarQte() {
+    qteActive = false;
+    const overlay = document.getElementById('qte-overlay');
+    if (overlay) overlay.style.display = 'none';
 }
 
 function updateCarHazard(dt) {
@@ -1027,7 +1219,6 @@ function updateCarHazard(dt) {
             carActive = true;
             carX = -2.2;
             carZ = -110;
-            carDodgeMashes = 0;
             if (typeof spawnCarOnRoad === 'function') spawnCarOnRoad(carX, carZ);
         }
         return;
@@ -1037,18 +1228,20 @@ function updateCarHazard(dt) {
     if (typeof updateCarPosition === 'function') updateCarPosition(carX, carZ);
 
     const onRoadNearCar = Math.abs(player.pos.x) < 4.5 && (player.pos.z - carZ) > 0 && (player.pos.z - carZ) < 42;
-    if (onRoadNearCar && !carWarningVisible) {
-        carWarningVisible = true;
-        carDodgeMashes = 0;
-        showCarWarningBanner();
-    } else if (!onRoadNearCar && carWarningVisible) {
-        carWarningVisible = false;
-        hideCarWarningBanner();
+    if (onRoadNearCar && !qteActive) {
+        startCarQte();
+    } else if (!onRoadNearCar && qteActive) {
+        stopCarQte();
+    }
+
+    if (qteActive) {
+        qteProgress = Math.max(0, qteProgress - 18 * dt);
+        const fill = document.getElementById('qte-progress-fill');
+        if (fill) fill.style.width = `${qteProgress}%`;
     }
 
     if (Math.abs(player.pos.x - carX) < 1.35 && Math.abs(player.pos.z - carZ) < 2.4 && player.pos.y < 1.4) {
-        carWarningVisible = false;
-        hideCarWarningBanner();
+        stopCarQte();
         player.isBleeding = true;
         player.bleedTimer = 45.0;
         applyPlayerDamage(75, 'Hit by a speeding car! Bleeding out — use a Band-Aid!');
@@ -1057,8 +1250,7 @@ function updateCarHazard(dt) {
 
     if (carZ > 115) {
         carActive = false;
-        carWarningVisible = false;
-        hideCarWarningBanner();
+        stopCarQte();
         carSpawnTimer = 14 + Math.random() * 14;
         if (typeof hideCarOnRoad === 'function') hideCarOnRoad();
     }
@@ -1069,21 +1261,20 @@ function applyPlayerDamage(amount, reason = '') {
     player.health = Math.max(0, player.health - amount);
     if (reason) showToast(reason);
     if (player.health <= 0) {
-        triggerPlayerDeath(reason || 'Your body was buried in the southeast corner.');
+        triggerPlayerDeath();
     }
 }
 
-function triggerPlayerDeath(reason) {
+function triggerPlayerDeath() {
     player.isDead = true;
     isGameOver = true;
     player.isBleeding = false;
+    stopCarQte();
     closeAllModals();
     if (document.pointerLockElement) document.exitPointerLock();
 
-    const goScreen = document.getElementById('death-screen') || document.getElementById('gameover-screen');
-    const goReason = document.getElementById('death-reason') || document.getElementById('gameover-reason');
-    if (goReason) goReason.textContent = reason;
-    if (goScreen) goScreen.style.display = 'flex';
+    const deathScreen = document.getElementById('death-screen');
+    if (deathScreen) deathScreen.style.display = 'flex';
 }
 
 window.respawnPlayer = function () {
@@ -1100,12 +1291,12 @@ window.respawnPlayer = function () {
     if (typeof spawnDirtBurst === 'function') spawnDirtBurst();
     unlockBadge('reborn');
 
-    const goScreen = document.getElementById('death-screen') || document.getElementById('gameover-screen');
-    if (goScreen) goScreen.style.display = 'none';
+    const deathScreen = document.getElementById('death-screen');
+    if (deathScreen) deathScreen.style.display = 'none';
 };
 
 // ============================================================================
-// HUD, Prompts & Universal Hotbar Rendering
+// HUD Vitals, Red Vignette, Prompts & Hotbar Rendering (Exact style.css IDs)
 // ============================================================================
 let toastTimeout = null;
 function showToast(msg) {
@@ -1113,7 +1304,7 @@ function showToast(msg) {
     if (!el) {
         el = document.createElement('div');
         el.id = 'game-toast';
-        el.style.cssText = 'position:fixed;top:76px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.88);color:#f8fafc;padding:8px 16px;border-radius:999px;font-family:system-ui,sans-serif;font-size:13px;font-weight:600;border:1px solid #334155;z-index:45;pointer-events:none;transition:opacity 0.2s;';
+        el.style.cssText = 'position:fixed;top:18px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.9);color:#f8fafc;padding:7px 15px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid rgba(56,189,248,0.45);z-index:45;pointer-events:none;transition:opacity 0.2s;';
         document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -1123,13 +1314,8 @@ function showToast(msg) {
 }
 
 function updateInteractionPrompt() {
-    let promptEl = document.getElementById('interact-prompt');
-    if (!promptEl) {
-        promptEl = document.createElement('div');
-        promptEl.id = 'interact-prompt';
-        promptEl.style.cssText = 'position:fixed;bottom:108px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,0.86);color:#f8fafc;padding:6px 14px;border-radius:10px;font-family:system-ui,sans-serif;font-size:13px;font-weight:600;border:1px solid #475569;z-index:30;pointer-events:none;display:none;';
-        document.body.appendChild(promptEl);
-    }
+    const promptEl = document.getElementById('interact-prompt');
+    if (!promptEl) return;
 
     if (activeModal || isGameOver) {
         promptEl.style.display = 'none';
@@ -1177,26 +1363,40 @@ function updateInteractionPrompt() {
 }
 
 function updateHudBars() {
-    const mapBars = [
-        ['health', player.health],
-        ['stamina', player.stamina],
-        ['hunger', player.hunger],
-        ['thirst', player.thirst]
+    const fills = [
+        ['health-fill', player.health],
+        ['stamina-fill', player.stamina],
+        ['hunger-fill', player.hunger],
+        ['thirst-fill', player.thirst]
     ];
-    mapBars.forEach(([key, val]) => {
-        const bar = document.getElementById(`${key}-bar`) || document.getElementById(`bar-${key}`);
-        const txt = document.getElementById(`${key}-val`) || document.getElementById(`val-${key}`);
-        if (bar) bar.style.width = `${Math.max(0, Math.min(100, val))}%`;
-        if (txt) txt.textContent = Math.round(val);
+    fills.forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) el.style.width = `${Math.max(0, Math.min(100, val))}%`;
     });
 
-    const bleedBanner = document.getElementById('bleed-banner') || document.getElementById('bleeding-banner');
-    const bleedTimerEl = document.getElementById('bleed-timer');
-    if (bleedBanner) {
-        bleedBanner.style.display = player.isBleeding ? 'flex' : 'none';
+    // Update numeric labels inside .vital-header rows
+    const rows = document.querySelectorAll('#hud-vitals .vital-row');
+    const vals = [player.health, player.stamina, player.hunger, player.thirst];
+    rows.forEach((row, idx) => {
+        const spans = row.querySelectorAll('.vital-header span');
+        if (spans.length >= 2 && vals[idx] !== undefined) {
+            spans[1].textContent = Math.round(vals[idx]);
+        }
+    });
+
+    const bleedWarn = document.getElementById('bleed-warning');
+    if (bleedWarn) {
+        bleedWarn.style.display = player.isBleeding ? 'block' : 'none';
+        if (player.isBleeding) {
+            bleedWarn.textContent = `🩸 BLEEDING OUT: ${player.bleedTimer.toFixed(1)}s`;
+        }
     }
-    if (bleedTimerEl && player.isBleeding) {
-        bleedTimerEl.textContent = `${player.bleedTimer.toFixed(1)}s`;
+
+    const vignette = document.getElementById('red-vignette');
+    if (vignette) {
+        const lowHpAlpha = player.health < 45 ? ((45 - player.health) / 45) * 0.65 : 0;
+        const bleedAlpha = player.isBleeding ? 0.35 + Math.sin(performance.now() * 0.008) * 0.15 : 0;
+        vignette.style.opacity = Math.min(0.85, Math.max(lowHpAlpha, bleedAlpha)).toFixed(2);
     }
 }
 
@@ -1204,42 +1404,66 @@ function renderHotbarUI() {
     const container = document.getElementById('hotbar');
     if (!container) return;
 
-    let slots = container.querySelectorAll('.hotbar-slot, .slot');
-    if (slots.length !== 10) {
-        container.innerHTML = '';
-        for (let i = 0; i < 10; i++) {
-            const keyNum = i === 9 ? 0 : i + 1;
-            const slot = document.createElement('div');
-            slot.className = 'hotbar-slot slot';
-            slot.innerHTML = `<span class="slot-num">${keyNum}</span><span class="slot-icon"></span><span class="slot-label"></span>`;
-            container.appendChild(slot);
-        }
-        slots = container.querySelectorAll('.hotbar-slot');
-    }
-
+    const slots = container.querySelectorAll('.hotbar-slot');
     slots.forEach((slotEl, idx) => {
         slotEl.classList.toggle('active', idx === selectedSlot);
-        slotEl.classList.toggle('selected', idx === selectedSlot);
         const item = inventory[idx];
         const keyNum = idx === 9 ? 0 : idx + 1;
-        const iconEl = slotEl.querySelector('.slot-icon, .icon');
-        const labelEl = slotEl.querySelector('.slot-label, .name, .label');
+        const dotHtml = (item && item.id === 'flashlight')
+            ? `<span class="status-dot ${flashlightOn ? 'on' : ''}"></span>`
+            : '';
 
-        if (iconEl && labelEl) {
-            iconEl.textContent = item ? item.icon : '';
-            labelEl.textContent = item ? (item.count > 1 ? `${item.name} (${item.count})` : item.name) : '';
-        } else {
-            slotEl.innerHTML = `
-                <span style="position:absolute;top:3px;left:5px;font-size:10px;opacity:0.7;">${keyNum}</span>
-                <div style="font-size:20px;line-height:1.1;margin-top:4px;">${item ? item.icon : ''}</div>
-                <div style="font-size:10px;font-weight:600;margin-top:2px;">${item ? (item.count > 1 ? `${item.name} x${item.count}` : item.name) : ''}</div>
-            `;
+        slotEl.innerHTML = `
+            <span class="slot-key">${keyNum}</span>
+            ${dotHtml}
+            <div style="font-size:18px;line-height:1;margin-top:4px;">${item ? item.icon : ''}</div>
+            <div class="slot-label">${item ? (item.count > 1 ? `${item.name} x${item.count}` : item.name) : ''}</div>
+        `;
+    });
+}
+
+// ============================================================================
+// Mobile Touch Controls Binding (#touch-controls)
+// ============================================================================
+function bindTouchControls() {
+    const touchRoot = document.getElementById('touch-controls');
+    if (!touchRoot) return;
+
+    touchRoot.querySelectorAll('.t-btn').forEach(btn => {
+        const label = btn.textContent.trim().toUpperCase();
+        let keyCode = null;
+        if (label === 'W') keyCode = 'KeyW';
+        else if (label === 'A') keyCode = 'KeyA';
+        else if (label === 'S') keyCode = 'KeyS';
+        else if (label === 'D') keyCode = 'KeyD';
+
+        if (keyCode) {
+            const setKey = (state) => { keys[keyCode] = state; };
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); setKey(true); });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); setKey(false); });
+            btn.addEventListener('mousedown', () => setKey(true));
+            btn.addEventListener('mouseup', () => setKey(false));
+            btn.addEventListener('mouseleave', () => setKey(false));
+        } else if (label.includes('USE')) {
+            btn.addEventListener('click', () => handleInteract());
+        } else if (label.includes('JUMP')) {
+            btn.addEventListener('click', () => {
+                if (qteActive) mashCarQte();
+                else if (player.onGround) {
+                    player.vel.y = 6.2;
+                    player.onGround = false;
+                }
+            });
+        } else if (label.includes('CROUCH')) {
+            btn.addEventListener('click', () => {
+                player.isCrouching = !player.isCrouching;
+            });
         }
     });
 }
 
 // ============================================================================
-// Main Frame Update & Auto-Hooked Game Start Entrypoint
+// Main Frame Update & Auto-Initialization
 // ============================================================================
 let lastFrameTime = performance.now();
 
@@ -1276,7 +1500,7 @@ function updatePlayer(dt) {
         player.stamina = Math.min(player.maxStamina, player.stamina + 11 * dt);
     }
 
-    if (!activeModal && keys['Space'] && !carWarningVisible && player.onGround) {
+    if (!activeModal && keys['Space'] && !qteActive && player.onGround) {
         player.vel.y = 6.2;
         player.onGround = false;
     }
@@ -1299,7 +1523,7 @@ function updatePlayer(dt) {
         player.bleedTimer -= dt;
         applyPlayerDamage(2.2 * dt, '');
         if (player.bleedTimer <= 0) {
-            triggerPlayerDeath('Bled out! Your body was buried in the southeast corner.');
+            triggerPlayerDeath();
         }
     }
 
@@ -1368,55 +1592,34 @@ function gameLoop(now) {
     }
 }
 
-window.startGame = function (selectedName, selectedGender) {
-    if (gameStarted) return;
-
-    const nameInput = document.getElementById('player-name-input') || document.getElementById('name-input') || document.querySelector('#start-screen input[type="text"]');
-    const genderInput = document.getElementById('player-gender-select') || document.getElementById('gender-select') || document.querySelector('#start-screen select');
-
-    if (selectedName) player.name = selectedName;
-    else if (nameInput && nameInput.value.trim()) player.name = nameInput.value.trim();
-
-    if (selectedGender) player.gender = selectedGender;
-    else if (genderInput) player.gender = genderInput.value;
-
-    const startScreen = document.getElementById('start-screen') || document.getElementById('menu-screen');
-    if (startScreen) startScreen.style.display = 'none';
-
+function initWorldAndUI() {
     buildRig();
     initCameraRig();
-
-    if (typeof initNpcs === 'function') {
+    if (typeof initNpcs === 'function' && getNpcs().length === 0) {
         initNpcs();
     }
-
+    setupBuiltInPhone();
     renderHotbarUI();
-    gameStarted = true;
-    showToast(`Welcome, ${player.name} (${player.gender === 'female' ? 'Female' : 'Male'})!`);
+    bindTouchControls();
 
-    const canvas = document.getElementById('game-canvas');
-    if (canvas && canvas.requestPointerLock) {
-        canvas.requestPointerLock();
-    }
-};
+    const vendClose = document.getElementById('vending-close-btn');
+    if (vendClose) vendClose.addEventListener('click', closeAllModals);
 
-document.addEventListener('DOMContentLoaded', () => {
-    initCameraRig();
-    renderHotbarUI();
+    const qteMashBtn = document.getElementById('qte-mash-btn');
+    if (qteMashBtn) qteMashBtn.addEventListener('click', mashCarQte);
 
-    const startScreen = document.getElementById('start-screen') || document.getElementById('menu-screen');
-    if (startScreen) {
-        startScreen.querySelectorAll('button').forEach(btn => {
-            btn.addEventListener('click', () => window.startGame());
-        });
-    }
+    const rebirthBtn = document.getElementById('rebirth-btn');
+    if (rebirthBtn) rebirthBtn.addEventListener('click', window.respawnPlayer);
 
-    const deathScreen = document.getElementById('death-screen') || document.getElementById('gameover-screen');
-    if (deathScreen) {
-        deathScreen.querySelectorAll('button').forEach(btn => {
-            btn.addEventListener('click', () => window.respawnPlayer());
-        });
-    }
-});
+    document.querySelectorAll('#hotbar .hotbar-slot').forEach((slotEl, idx) => {
+        slotEl.addEventListener('click', () => selectHotbarSlot(idx));
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initWorldAndUI);
+} else {
+    initWorldAndUI();
+}
 
 requestAnimationFrame(gameLoop);
