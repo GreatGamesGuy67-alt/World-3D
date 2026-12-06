@@ -29,7 +29,7 @@ const PLATFORM_SIZE = 80;
 const HALF_BORDER = 40;
 const CROSSWALK_Z = [-18, 18];
 const CROSSWALK_HALF_DEPTH = 2.2;
-const VENDING_POS = new THREE.Vector3(-6.4, 0.14, -6.5);
+const VENDING_POS = new THREE.Vector3(-5.7, 0.14, -38.5);
 const GRAVE_POS = new THREE.Vector3(35.5, 0, 35.5);
 const TRASH_CANS = [
     new THREE.Vector3(-6.4, 0, -14),
@@ -188,7 +188,7 @@ scene.add(platform, borderLines, outerLand);
 (function buildVendingMachine() {
     const vm = new THREE.Group();
     vm.position.copy(VENDING_POS);
-    vm.rotation.y = Math.PI / 2;
+    vm.rotation.y = 0;
 
     const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.35 });
     const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
