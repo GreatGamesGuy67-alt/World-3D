@@ -1,55 +1,35 @@
-/**
- * script.js
- * Handles the player rig & animations, HUD vitals (Health, Stamina, Hunger, Thirst),
- * dynamic 10-slot hotbar with drag-and-drop, Vending Machine modal & items
- * (Spite, Big Nac, Water Bottle, Chips, Medkit, Bandaid, Pregnancy Test),
- * Smartphone apps (Clock, Weather, Badges, Wallet), weather/day-night logic,
- * crosswalk car QTE, and main game loop.
- * Requires map.js to be loaded beforehand.
- */
-
-// Verify map.js globals exist (with safe fallbacks just in case)
-const _vendingPos = typeof VENDING_POS !== 'undefined' ? VENDING_POS : new THREE.Vector3(-6.4, 0.14, -6.5);
 const _gravePos = typeof GRAVE_POS !== 'undefined' ? GRAVE_POS : new THREE.Vector3(35.5, 0, 35.5);
 const _trashCans = typeof TRASH_CANS !== 'undefined' ? TRASH_CANS : [];
 const _halfBorder = typeof HALF_BORDER !== 'undefined' ? HALF_BORDER : 40;
 const _crosswalkZ = typeof CROSSWALK_Z !== 'undefined' ? CROSSWALK_Z : [-18, 18];
 const _crosswalkHalfDepth = typeof CROSSWALK_HALF_DEPTH !== 'undefined' ? CROSSWALK_HALF_DEPTH : 2.2;
+const _houses = typeof HOUSES !== 'undefined' ? HOUSES : [];
+const _vendingMachines = typeof VENDING_MACHINES !== 'undefined' ? VENDING_MACHINES : [];
+const _beds = typeof BEDS !== 'undefined' ? BEDS : [];
 
-// Player Rig + Arm Bandaid Wrap + Credit Card + Food/Drink/Pregnancy Test Props
+const RANDOM_NAMES = ["Timmy", "John", "Gram", "Jaquavious Thomson", "Bartholomew", "Quandale", "Karen", "Becky", "Jessica", "Ashley", "Bubba", "Skibidi Bob"];
+let playerName = "Timmy";
+let playerGender = "Male";
+let gameStarted = false;
+
 const rig = {
-    root: new THREE.Group(),
-    pelvis: new THREE.Group(),
-    midTorso: new THREE.Group(),
-    upperTorso: new THREE.Group(),
-    neck: new THREE.Group(),
-    headGroup: new THREE.Group(),
+    root: new THREE.Group(), pelvis: new THREE.Group(), midTorso: new THREE.Group(), upperTorso: new THREE.Group(),
+    neck: new THREE.Group(), headGroup: new THREE.Group(),
     leftArm: { shoulder: new THREE.Group(), elbow: new THREE.Group(), wrist: new THREE.Group() },
     rightArm: { shoulder: new THREE.Group(), elbow: new THREE.Group(), wrist: new THREE.Group() },
     leftLeg: { hip: new THREE.Group(), knee: new THREE.Group(), ankle: new THREE.Group() },
     rightLeg: { hip: new THREE.Group(), knee: new THREE.Group(), ankle: new THREE.Group() },
-    phoneProp: null,
-    flashlightProp: null,
-    cardProp: null,
-    medkitProp: null,
-    bandaidProp: null,
-    spiteProp: null,
-    waterProp: null,
-    bignacProp: null,
-    chipsProp: null,
-    pregtestProp: null,
-    armBandaidWrap: null
+    phoneProp: null, flashlightProp: null, cardProp: null, medkitProp: null, bandaidProp: null,
+    spiteProp: null, waterProp: null, bignacProp: null, chipsProp: null, pregtestProp: null, keyProp: null,
+    armBandaidWrap: null, hairBack: null, lashes: null, chestGroup: null, shirtMat: null, jacketMat: null, pelvisMesh: null, upperMesh: null
 };
 
-function setLayerRec(o, l) {
-    o.layers.set(l);
-    o.children.forEach(c => setLayerRec(c, l));
-}
+function setLayerRec(o, l) { o.layers.set(l); o.children.forEach(c => setLayerRec(c, l)); }
 
 (function buildRig() {
     const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
-    const shirt = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
-    const jacket = new THREE.MeshStandardMaterial({ color: 0x0369a1 });
+    rig.shirtMat = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
+    rig.jacketMat = new THREE.MeshStandardMaterial({ color: 0x0369a1 });
     const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b });
     const shoe = new THREE.MeshStandardMaterial({ color: 0x0f172a });
     const hair = new THREE.MeshStandardMaterial({ color: 0x2c1e16 });
@@ -61,11 +41,12 @@ function setLayerRec(o, l) {
     const pM = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.16, 0.18, 14), pants);
     pM.scale.set(1.12, 1, 0.72);
     rig.pelvis.add(pM);
+    rig.pelvisMesh = pM;
 
     rig.midTorso.position.y = 0.09;
     rig.pelvis.add(rig.midTorso);
 
-    const mM = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.165, 0.22, 14), shirt);
+    const mM = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.165, 0.22, 14), rig.shirtMat);
     mM.scale.set(1.12, 1, 0.72);
     mM.position.y = 0.11;
     rig.midTorso.add(mM);
@@ -73,10 +54,22 @@ function setLayerRec(o, l) {
     rig.upperTorso.position.y = 0.22;
     rig.midTorso.add(rig.upperTorso);
 
-    const uM = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.185, 0.24, 14), jacket);
+    const uM = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.185, 0.24, 14), rig.jacketMat);
     uM.scale.set(1.15, 1, 0.74);
     uM.position.y = 0.12;
     rig.upperTorso.add(uM);
+    rig.upperMesh = uM;
+
+    const chestGroup = new THREE.Group();
+    [-0.072, 0.072].forEach(cx => {
+        const cMesh = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), rig.jacketMat);
+        cMesh.scale.set(1.0, 0.95, 0.85);
+        cMesh.position.set(cx, 0.135, -0.135);
+        chestGroup.add(cMesh);
+    });
+    chestGroup.visible = false;
+    rig.upperTorso.add(chestGroup);
+    rig.chestGroup = chestGroup;
 
     rig.neck.position.y = 0.24;
     rig.upperTorso.add(rig.neck);
@@ -92,8 +85,14 @@ function setLayerRec(o, l) {
     hCap.position.set(0, 0.145, 0.008);
     hCap.rotation.x = 0.18;
 
+    const hBack = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.15, 0.24, 14), hair);
+    hBack.position.set(0, 0.04, 0.06);
+    hBack.visible = false;
+    rig.hairBack = hBack;
+
     const eyeW = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const pup = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const lashGroup = new THREE.Group();
     [-0.048, 0.048].forEach(ex => {
         const e = new THREE.Mesh(new THREE.CircleGeometry(0.02, 12), eyeW);
         e.position.set(ex, 0.16, -0.132);
@@ -101,14 +100,19 @@ function setLayerRec(o, l) {
         const p = new THREE.Mesh(new THREE.CircleGeometry(0.01, 10), pup);
         p.position.set(ex, 0.16, -0.134);
         p.rotation.y = Math.PI;
+        const l = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.006, 0.005), pup);
+        l.position.set(ex, 0.182, -0.134);
+        lashGroup.add(l);
         rig.headGroup.add(e, p);
     });
-    rig.headGroup.add(hM, hCap);
+    lashGroup.visible = false;
+    rig.lashes = lashGroup;
+    rig.headGroup.add(hM, hCap, hBack, lashGroup);
 
     function buildArm(a, s) {
         a.shoulder.position.set(s * 0.265, 0.21, 0);
         rig.upperTorso.add(a.shoulder);
-        const u = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.25, 12), jacket);
+        const u = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.048, 0.25, 12), rig.jacketMat);
         u.position.y = -0.125;
         a.shoulder.add(u);
         a.elbow.position.y = -0.25;
@@ -125,17 +129,12 @@ function setLayerRec(o, l) {
     buildArm(rig.leftArm, -1);
     buildArm(rig.rightArm, 1);
 
-    // Persistent bandaid wrap on left forearm
-    const wrap = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.045, 0.043, 0.055, 14),
-        new THREE.MeshStandardMaterial({ color: 0xd69e66, roughness: 0.8 })
-    );
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.043, 0.055, 14), new THREE.MeshStandardMaterial({ color: 0xd69e66, roughness: 0.8 }));
     wrap.position.y = -0.11;
     wrap.visible = false;
     rig.leftArm.elbow.add(wrap);
     rig.armBandaidWrap = wrap;
 
-    // Right-hand held props
     const ph = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.165, 0.012), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
     ph.position.set(-0.02, -0.055, -0.055);
     ph.visible = false;
@@ -159,6 +158,16 @@ function setLayerRec(o, l) {
     rig.rightArm.wrist.add(cc);
     rig.cardProp = cc;
 
+    const keyGrp = new THREE.Group();
+    const keyRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.005, 8, 12), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7 }));
+    const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.06, 0.005), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.7 }));
+    keyBlade.position.y = -0.04;
+    keyGrp.add(keyRing, keyBlade);
+    keyGrp.position.set(0, -0.05, -0.055);
+    keyGrp.visible = false;
+    rig.rightArm.wrist.add(keyGrp);
+    rig.keyProp = keyGrp;
+
     const mk = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
     mk.position.set(0, -0.07, -0.06);
     mk.visible = false;
@@ -171,7 +180,6 @@ function setLayerRec(o, l) {
     rig.rightArm.wrist.add(bd);
     rig.bandaidProp = bd;
 
-    // Green bottle of "Spite"
     const spiteGroup = new THREE.Group();
     const spiteBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.25 }));
     const spiteCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
@@ -182,7 +190,6 @@ function setLayerRec(o, l) {
     rig.rightArm.wrist.add(spiteGroup);
     rig.spiteProp = spiteGroup;
 
-    // Water Bottle
     const waterGroup = new THREE.Group();
     const waterBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, transparent: true, opacity: 0.85 }));
     const waterCap = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
@@ -193,7 +200,6 @@ function setLayerRec(o, l) {
     rig.rightArm.wrist.add(waterGroup);
     rig.waterProp = waterGroup;
 
-    // Big Nac Burger
     const burgerGroup = new THREE.Group();
     const bunBot = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.064, 0.025, 12), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
     const patty = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.025, 12), new THREE.MeshStandardMaterial({ color: 0x451a03 }));
@@ -206,14 +212,12 @@ function setLayerRec(o, l) {
     rig.rightArm.wrist.add(burgerGroup);
     rig.bignacProp = burgerGroup;
 
-    // Chips Bag
     const chipsMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.15, 0.045), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.45 }));
     chipsMesh.position.set(0, -0.055, -0.055);
     chipsMesh.visible = false;
     rig.rightArm.wrist.add(chipsMesh);
     rig.chipsProp = chipsMesh;
 
-    // Pregnancy Test Stick (always shows negative)
     const ptGroup = new THREE.Group();
     const ptStick = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.012), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
     const ptCap = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.04, 0.014), new THREE.MeshStandardMaterial({ color: 0xf472b6 }));
@@ -248,25 +252,90 @@ function setLayerRec(o, l) {
     buildLeg(rig.leftLeg, -1);
     buildLeg(rig.rightLeg, 1);
 
-    rig.root.traverse(c => {
-        if (c.isMesh) {
-            c.castShadow = true;
-            c.receiveShadow = true;
-        }
-    });
+    rig.root.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
     setLayerRec(rig.headGroup, 1);
     rig.headGroup.visible = false;
 })();
 
-// First-person Bandaid Application Animation State
-const bandaidApplyAnim = { active: false, timer: 0, duration: 0.75 };
+function applyGenderAppearance(gender) {
+    playerGender = gender;
+    const isFemale = gender === 'Female';
+    rig.hairBack.visible = isFemale;
+    rig.lashes.visible = isFemale;
+    rig.chestGroup.visible = isFemale;
+    rig.shirtMat.color.setHex(isFemale ? 0xec4899 : 0x0284c7);
+    rig.jacketMat.color.setHex(isFemale ? 0xdb2777 : 0x0369a1);
+    rig.upperMesh.scale.set(isFemale ? 1.04 : 1.15, 1, isFemale ? 0.72 : 0.74);
+    rig.pelvisMesh.scale.set(isFemale ? 1.18 : 1.12, 1, 0.74);
+}
 
-// Lightning Strike Cutscene
-const lightningAnim = {
-    active: false, timer: 0, duration: 1.5,
-    startX: 0, startZ: 0, knockX: 0, knockZ: 0,
-    camPos: new THREE.Vector3(), camLook: new THREE.Vector3()
-};
+const bandaidApplyAnim = { active: false, timer: 0, duration: 0.75 };
+const sleepAnim = { active: false, timer: 0, duration: 3.0, mode: 'sleep', applied: false };
+
+function startSleepCutscene(mode) {
+    sleepAnim.active = true;
+    sleepAnim.timer = 0;
+    sleepAnim.mode = mode;
+    sleepAnim.applied = false;
+    closeBedModal();
+    closeVendingModal();
+    if (phoneOpen) togglePhone(false);
+}
+
+function updateSleepAnimation(dt) {
+    if (!sleepAnim.active) return;
+    sleepAnim.timer += dt;
+    const t = sleepAnim.timer;
+    const half = sleepAnim.duration * 0.5;
+    let lidVh = 0;
+    if (t < half) {
+        lidVh = Math.min(50, (t / (half * 0.7)) * 50);
+    } else {
+        if (!sleepAnim.applied) {
+            sleepAnim.applied = true;
+            const m = sleepAnim.mode;
+            const isSus = m.includes('sus');
+            const isNap = m.startsWith('nap');
+            if (isSus) {
+                player.didSus = true;
+                unlockBadge('sus_activity');
+            }
+            if (isNap) {
+                cycleElapsed += 150;
+                if (cycleElapsed >= TOTAL_CYCLE) {
+                    cycleElapsed %= TOTAL_CYCLE;
+                    advanceDay();
+                }
+                player.stamina = Math.min(player.maxStamina, player.stamina + 45);
+                player.health = Math.min(player.maxHealth, player.health + 10);
+                player.hunger = Math.max(0, player.hunger - 8);
+                player.thirst = Math.max(0, player.thirst - 10);
+                showStatusToast(isSus ? 'Took a 3hr nap (+ sus)...' : 'Took a refreshing 3hr nap!', '#38bdf8');
+            } else {
+                cycleElapsed = 0;
+                advanceDay();
+                player.stamina = player.maxStamina;
+                player.health = Math.min(player.maxHealth, player.health + 25);
+                player.hunger = Math.max(0, player.hunger - 22);
+                player.thirst = Math.max(0, player.thirst - 26);
+                showStatusToast(isSus ? 'Slept until morning (+ sus)...' : 'Slept until morning (Hungrier & Thirstier)', '#38bdf8');
+            }
+        }
+        const openProg = (t - half) / half;
+        lidVh = Math.max(0, (1 - openProg) * 50);
+    }
+    if (dom.eyelidTop && dom.eyelidBottom) {
+        dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${lidVh.toFixed(1)}vh`;
+    }
+    if (t >= sleepAnim.duration) {
+        sleepAnim.active = false;
+        if (dom.eyelidTop && dom.eyelidBottom) {
+            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        }
+    }
+}
+
+const lightningAnim = { active: false, timer: 0, duration: 1.5, startX: 0, startZ: 0, knockX: 0, knockZ: 0, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
 
 function startLightningAnimation() {
     lightningAnim.active = true;
@@ -278,6 +347,7 @@ function startLightningAnimation() {
     lightningAnim.knockZ = Math.sin(a) * 2.2;
     if (phoneOpen) togglePhone(false);
     closeVendingModal();
+    closeBedModal();
     player.isCrouching = false;
     setLayerRec(rig.pelvis, 0);
     setLayerRec(rig.headGroup, 0);
@@ -311,9 +381,7 @@ function updateLightningAnimation(dt) {
     }
 }
 
-let animCycleTime = 0;
-let lastBodyLayer = 0;
-let lastHeadVisible = false;
+let animCycleTime = 0, lastBodyLayer = 0, lastHeadVisible = false;
 
 function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrounded) {
     rig.root.position.set(player.position.x, player.groundY, player.position.z);
@@ -328,6 +396,7 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     rig.medkitProp.visible = (heldType === 'medkit');
     rig.bandaidProp.visible = (heldType === 'bandaid');
     rig.cardProp.visible = (heldType === 'card');
+    rig.keyProp.visible = (heldType === 'key');
     rig.spiteProp.visible = (heldType === 'spite');
     rig.waterProp.visible = (heldType === 'water');
     rig.bignacProp.visible = (heldType === 'bignac');
@@ -355,125 +424,61 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     if (isMoving) animCycleTime += dt * (isRunning ? 14.5 : (isCrouching ? 6.5 : 9.0));
     else animCycleTime = 0;
 
-    const s = Math.sin(animCycleTime);
-    const c = Math.cos(animCycleTime);
+    const s = Math.sin(animCycleTime), c = Math.cos(animCycleTime);
     let pelvisY = 0.92, pelvisPitch = 0, midTorsoPitch = 0, upperTorsoPitch = 0;
     let lHipX = 0, lKneeX = 0, lAnkleX = 0, rHipX = 0, rKneeX = 0, rAnkleX = 0;
-    let lShldrX = 0, lElbowX = 0, rShldrX = 0, rElbowX = 0;
-    let lShldrZ = 0, rShldrZ = 0;
+    let lShldrX = 0, lElbowX = 0, rShldrX = 0, rElbowX = 0, lShldrZ = 0, rShldrZ = 0;
 
     if (lightningAnim.active) {
         const t = lightningAnim.timer;
         if (t < 0.45) {
             const j = Math.sin(t * 75);
-            pelvisY = 0.98 + Math.abs(j) * 0.14;
-            pelvisPitch = -0.25 + j * 0.15;
-            midTorsoPitch = -0.3 + j * 0.18;
-            lShldrX = 2.3 + j * 0.4;
-            lElbowX = 0.65;
-            rShldrX = 2.3 - j * 0.4;
-            rElbowX = 0.65;
-            lHipX = 0.45;
-            lKneeX = -0.85;
-            rHipX = -0.35;
-            rKneeX = -0.65;
+            pelvisY = 0.98 + Math.abs(j) * 0.14; pelvisPitch = -0.25 + j * 0.15; midTorsoPitch = -0.3 + j * 0.18;
+            lShldrX = 2.3 + j * 0.4; lElbowX = 0.65; rShldrX = 2.3 - j * 0.4; rElbowX = 0.65;
+            lHipX = 0.45; lKneeX = -0.85; rHipX = -0.35; rKneeX = -0.65;
         } else {
             const getUpT = Math.max(0, (t - 1.1) / 0.4);
-            pelvisY = THREE.MathUtils.lerp(0.28, 0.92, getUpT);
-            pelvisPitch = THREE.MathUtils.lerp(1.3, 0, getUpT);
-            lHipX = -0.35 * (1 - getUpT);
-            lKneeX = -0.45 * (1 - getUpT);
-            rHipX = 0.35 * (1 - getUpT);
-            rKneeX = -0.75 * (1 - getUpT);
+            pelvisY = THREE.MathUtils.lerp(0.28, 0.92, getUpT); pelvisPitch = THREE.MathUtils.lerp(1.3, 0, getUpT);
+            lHipX = -0.35 * (1 - getUpT); lKneeX = -0.45 * (1 - getUpT); rHipX = 0.35 * (1 - getUpT); rKneeX = -0.75 * (1 - getUpT);
         }
     } else if (rebirthAnim.active) {
         const t = rebirthAnim.timer;
         if (t < 1.35) {
             const dFreq = Math.sin(t * 24);
-            pelvisY = -0.65 + (t / 1.35) * 0.55;
-            pelvisPitch = 0.25;
-            lShldrX = 1.9 + dFreq * 0.65;
-            lElbowX = 0.85;
-            rShldrX = 1.9 - dFreq * 0.65;
-            rElbowX = 0.85;
-            lHipX = 0.5;
-            lKneeX = -1.0;
-            rHipX = 0.5;
-            rKneeX = -1.0;
+            pelvisY = -0.65 + (t / 1.35) * 0.55; pelvisPitch = 0.25;
+            lShldrX = 1.9 + dFreq * 0.65; lElbowX = 0.85; rShldrX = 1.9 - dFreq * 0.65; rElbowX = 0.85;
+            lHipX = 0.5; lKneeX = -1.0; rHipX = 0.5; rKneeX = -1.0;
         } else {
             const popT = Math.min(1, (t - 1.35) / 0.95);
             pelvisY = THREE.MathUtils.lerp(-0.1, 0.92, popT) + Math.sin(popT * Math.PI) * 1.15;
-            lShldrX = 1.35 * (1 - popT * 0.5);
-            rShldrX = 1.35 * (1 - popT * 0.5);
+            lShldrX = 1.35 * (1 - popT * 0.5); rShldrX = 1.35 * (1 - popT * 0.5);
         }
     } else if (carEvent.active && carEvent.phase === 'dodge_anim') {
         const t = Math.min(1, carEvent.animTimer / 0.85);
-        pelvisY = 0.92 + Math.sin(t * Math.PI) * 0.95;
-        pelvisPitch = -0.35 * Math.sin(t * Math.PI);
-        lHipX = 0.85;
-        lKneeX = -1.35;
-        rHipX = 0.65;
-        rKneeX = -1.1;
-        lShldrX = 1.2;
-        rShldrX = 1.2;
+        pelvisY = 0.92 + Math.sin(t * Math.PI) * 0.95; pelvisPitch = -0.35 * Math.sin(t * Math.PI);
+        lHipX = 0.85; lKneeX = -1.35; rHipX = 0.65; rKneeX = -1.1; lShldrX = 1.2; rShldrX = 1.2;
     } else if (carEvent.active && carEvent.phase === 'hit_anim') {
         const t = Math.min(1, carEvent.animTimer / 1.1);
-        pelvisY = Math.max(0.28, 0.92 + Math.sin(t * Math.PI) * 1.3 - t * 0.65);
-        pelvisPitch = t * 1.35;
-        lHipX = -0.4;
-        lKneeX = -0.5;
-        rHipX = 0.3;
-        rKneeX = -0.7;
-        lShldrX = 1.4;
-        rShldrX = 1.1;
+        pelvisY = Math.max(0.28, 0.92 + Math.sin(t * Math.PI) * 1.3 - t * 0.65); pelvisPitch = t * 1.35;
+        lHipX = -0.4; lKneeX = -0.5; rHipX = 0.3; rKneeX = -0.7; lShldrX = 1.4; rShldrX = 1.1;
     } else if (!isGrounded) {
         pelvisY = 0.96 + (player.position.y - player.currentHeight - player.groundY);
-        lHipX = 0.65;
-        lKneeX = -1.15;
-        rHipX = 0.35;
-        rKneeX = -0.75;
-        lShldrX = 0.75;
-        rShldrX = 0.55;
+        lHipX = 0.65; lKneeX = -1.15; rHipX = 0.35; rKneeX = -0.75; lShldrX = 0.75; rShldrX = 0.55;
     } else if (isCrouching) {
-        pelvisY = 0.56 + (isMoving ? Math.abs(c) * 0.025 : 0);
-        pelvisPitch = -0.12;
+        pelvisY = 0.56 + (isMoving ? Math.abs(c) * 0.025 : 0); pelvisPitch = -0.12;
         const st = isMoving ? 0.38 : 0;
-        lHipX = 0.85 + s * st;
-        lKneeX = -1.45;
-        lAnkleX = 0.6;
-        rHipX = 0.85 - s * st;
-        rKneeX = -1.45;
-        rAnkleX = 0.6;
-        lShldrX = 0.18 - s * 0.25;
-        lElbowX = 0.55;
-        rShldrX = 0.18 + s * 0.25;
-        rElbowX = 0.55;
+        lHipX = 0.85 + s * st; lKneeX = -1.45; lAnkleX = 0.6; rHipX = 0.85 - s * st; rKneeX = -1.45; rAnkleX = 0.6;
+        lShldrX = 0.18 - s * 0.25; lElbowX = 0.55; rShldrX = 0.18 + s * 0.25; rElbowX = 0.55;
     } else if (isMoving && isRunning) {
-        pelvisY = 0.90 + Math.abs(c) * 0.06;
-        pelvisPitch = -0.10;
-        lHipX = s * 0.85;
-        lKneeX = -Math.max(0, -s) * 1.15 - 0.15;
-        rHipX = -s * 0.85;
-        rKneeX = -Math.max(0, s) * 1.15 - 0.15;
-        lShldrX = -s * 0.85;
-        lElbowX = 0.85;
-        rShldrX = s * 0.85;
-        rElbowX = 0.85;
+        pelvisY = 0.90 + Math.abs(c) * 0.06; pelvisPitch = -0.10;
+        lHipX = s * 0.85; lKneeX = -Math.max(0, -s) * 1.15 - 0.15; rHipX = -s * 0.85; rKneeX = -Math.max(0, s) * 1.15 - 0.15;
+        lShldrX = -s * 0.85; lElbowX = 0.85; rShldrX = s * 0.85; rElbowX = 0.85;
     } else if (isMoving) {
         pelvisY = 0.91 + Math.abs(c) * 0.025;
-        lHipX = s * 0.48;
-        lKneeX = -Math.max(0, -s) * 0.55;
-        rHipX = -s * 0.48;
-        rKneeX = -Math.max(0, s) * 0.55;
-        lShldrX = -s * 0.42;
-        lElbowX = 0.25;
-        rShldrX = s * 0.42;
-        rElbowX = 0.25;
+        lHipX = s * 0.48; lKneeX = -Math.max(0, -s) * 0.55; rHipX = -s * 0.48; rKneeX = -Math.max(0, s) * 0.55;
+        lShldrX = -s * 0.42; lElbowX = 0.25; rShldrX = s * 0.42; rElbowX = 0.25;
     } else {
-        pelvisY = 0.92;
-        midTorsoPitch = Math.sin(clock.elapsedTime * 2.2) * 0.015;
-        lElbowX = 0.12;
-        rElbowX = 0.12;
+        pelvisY = 0.92; midTorsoPitch = Math.sin(clock.elapsedTime * 2.2) * 0.015; lElbowX = 0.12; rElbowX = 0.12;
     }
 
     if (bandaidApplyAnim.active) {
@@ -481,26 +486,16 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
         const bt = Math.min(1, bandaidApplyAnim.timer / bandaidApplyAnim.duration);
         const pulse = Math.sin(bt * Math.PI);
         setLayerRec(rig.leftArm.shoulder, 0);
-        lShldrX = 1.05 * pulse + player.pitch * 0.6;
-        lElbowX = 1.25 * pulse;
-        lShldrZ = -0.35 * pulse;
-        rShldrX = 1.15 * pulse + player.pitch * 0.6;
-        rElbowX = 1.35 * pulse;
-        rShldrZ = 0.45 * pulse;
-        if (bt >= 1) {
-            bandaidApplyAnim.active = false;
-            lastBodyLayer = -1;
-        }
+        lShldrX = 1.05 * pulse + player.pitch * 0.6; lElbowX = 1.25 * pulse; lShldrZ = -0.35 * pulse;
+        rShldrX = 1.15 * pulse + player.pitch * 0.6; rElbowX = 1.35 * pulse; rShldrZ = 0.45 * pulse;
+        if (bt >= 1) { bandaidApplyAnim.active = false; lastBodyLayer = -1; }
     } else if (!isCutscene && heldType) {
-        if (heldType === 'phone' || heldType === 'card' || heldType === 'pregtest') {
-            rShldrX = 0.85 + player.pitch * 0.45;
-            rElbowX = 0.95;
+        if (heldType === 'phone' || heldType === 'card' || heldType === 'pregtest' || heldType === 'key') {
+            rShldrX = 0.85 + player.pitch * 0.45; rElbowX = 0.95;
         } else if (heldType === 'flashlight') {
-            rShldrX = flashlightOn ? (0.95 + player.pitch * 0.5) : 0.45;
-            rElbowX = 0.5;
+            rShldrX = flashlightOn ? (0.95 + player.pitch * 0.5) : 0.45; rElbowX = 0.5;
         } else {
-            rShldrX = 0.78;
-            rElbowX = 0.72;
+            rShldrX = 0.78; rElbowX = 0.72;
         }
     }
 
@@ -523,12 +518,8 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     rig.rightArm.elbow.rotation.x = THREE.MathUtils.lerp(rig.rightArm.elbow.rotation.x, rElbowX, lr);
 }
 
-// Weather, Audio & Day/Night State
 const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-let currentWeather = 'Clear';
-let currentDayNumber = 1;
-let weatherTimer = 0;
-let nextWeatherDuration = 180;
+let currentWeather = 'Clear', currentDayNumber = 1, weatherTimer = 0, nextWeatherDuration = 180;
 const genWeather = () => ['Clear', 'Clear', 'Clear', 'Rain', 'Rain', 'Thunder'][Math.floor(Math.random() * 6)];
 let sevenDayForecast = Array.from({ length: 7 }, (_, i) => {
     const w = i === 0 ? 'Clear' : genWeather();
@@ -536,8 +527,7 @@ let sevenDayForecast = Array.from({ length: 7 }, (_, i) => {
     return { weather: w, high, low: high - 16 };
 });
 
-let lightningFlashIntensity = 0;
-let nextLightningCooldown = 5;
+let lightningFlashIntensity = 0, nextLightningCooldown = 5;
 
 const ozoneWarningEl = document.createElement('div');
 ozoneWarningEl.textContent = '⚡ you smell ozone and feel tingly';
@@ -564,9 +554,7 @@ function showStatusToast(msg, borderColor = '#38bdf8') {
     statusToastEl.style.borderColor = borderColor;
     statusToastEl.style.display = 'block';
     clearTimeout(statusToastTimeout);
-    statusToastTimeout = setTimeout(() => {
-        statusToastEl.style.display = 'none';
-    }, 3000);
+    statusToastTimeout = setTimeout(() => { statusToastEl.style.display = 'none'; }, 3200);
 }
 
 const directStrikeState = { pending: false, timer: 0, chance: 0.045 };
@@ -576,41 +564,28 @@ function playThunderSound(direct = false) {
     try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
-        const dur = direct ? 2.8 : 2.2;
-        const len = audioCtx.sampleRate * dur;
+        const dur = direct ? 2.8 : 2.2, len = audioCtx.sampleRate * dur;
         const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
         const d = buf.getChannelData(0);
-        for (let i = 0; i < len; i++) {
-            d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (direct ? 0.95 : 0.75)));
-        }
-        const src = audioCtx.createBufferSource();
-        src.buffer = buf;
-        const flt = audioCtx.createBiquadFilter();
-        flt.type = 'lowpass';
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (direct ? 0.95 : 0.75)));
+        const src = audioCtx.createBufferSource(); src.buffer = buf;
+        const flt = audioCtx.createBiquadFilter(); flt.type = 'lowpass';
         flt.frequency.setValueAtTime(direct ? 480 : 190, audioCtx.currentTime);
         flt.frequency.exponentialRampToValueAtTime(45, audioCtx.currentTime + dur);
         const gn = audioCtx.createGain();
         gn.gain.setValueAtTime(direct ? 0.75 : 0.45, audioCtx.currentTime);
         gn.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
-        src.connect(flt);
-        flt.connect(gn);
-        gn.connect(audioCtx.destination);
-        src.start();
+        src.connect(flt); flt.connect(gn); gn.connect(audioCtx.destination); src.start();
     } catch (e) {}
 }
 
 function triggerLightningStrike(targetPlayer = false) {
     lightningFlashIntensity = targetPlayer ? 1.4 : 1.0;
-    const a = Math.random() * Math.PI * 2;
-    const dist = 45 + Math.random() * 95;
+    const a = Math.random() * Math.PI * 2, dist = 45 + Math.random() * 95;
     const bx = targetPlayer ? player.position.x : player.position.x + Math.cos(a) * dist;
     const bz = targetPlayer ? player.position.z : player.position.z + Math.sin(a) * dist;
-
-    if (typeof spawnLightningBoltVisual === 'function') {
-        spawnLightningBoltVisual(bx, bz, targetPlayer);
-    }
+    if (typeof spawnLightningBoltVisual === 'function') spawnLightningBoltVisual(bx, bz, targetPlayer);
     playThunderSound(targetPlayer);
-
     if (targetPlayer && !player.isDead && !rebirthAnim.active) {
         unlockBadge('lightning_lucky');
         player.health = Math.max(0, player.health - 30);
@@ -628,15 +603,15 @@ function updateWeatherEffects(dt) {
         weatherTimer = 0;
         nextWeatherDuration = 160 + Math.random() * 80;
         if (typeof setRainVisible === 'function') setRainVisible(currentWeather !== 'Clear');
-        if (currentWeather !== 'Thunder') {
-            directStrikeState.pending = false;
-            ozoneWarningEl.style.display = 'none';
-        }
+        if (currentWeather !== 'Thunder') { directStrikeState.pending = false; ozoneWarningEl.style.display = 'none'; }
         renderWeatherUI();
     }
+    if (typeof updateRainParticles === 'function') updateRainParticles(dt, player.position.x, player.position.z);
 
-    if (typeof updateRainParticles === 'function') {
-        updateRainParticles(dt, player.position.x, player.position.z);
+    const indoors = typeof isPositionIndoors === 'function' ? isPositionIndoors(player.position.x, player.position.z) : null;
+    if (indoors && directStrikeState.pending) {
+        directStrikeState.pending = false;
+        ozoneWarningEl.style.display = 'none';
     }
 
     if (directStrikeState.pending) {
@@ -644,11 +619,11 @@ function updateWeatherEffects(dt) {
         if (directStrikeState.timer <= 0) {
             directStrikeState.pending = false;
             ozoneWarningEl.style.display = 'none';
-            triggerLightningStrike(true);
+            triggerLightningStrike(!indoors);
             nextLightningCooldown = 6;
         }
     } else if (currentWeather === 'Thunder' && (nextLightningCooldown -= dt) <= 0) {
-        if (!player.isDead && !rebirthAnim.active && !carEvent.active && !lightningAnim.active && Math.random() < directStrikeState.chance) {
+        if (!indoors && !player.isDead && !rebirthAnim.active && !carEvent.active && !lightningAnim.active && !sleepAnim.active && Math.random() < directStrikeState.chance) {
             directStrikeState.pending = true;
             directStrikeState.timer = 1.2;
             ozoneWarningEl.style.display = 'block';
@@ -658,61 +633,34 @@ function updateWeatherEffects(dt) {
         }
     }
 
-    if (lightningFlashIntensity > 0) {
-        lightningFlashIntensity = Math.max(0, lightningFlashIntensity - dt * 3.8);
-    }
-    if (typeof updateLightningVisualIntensity === 'function') {
-        updateLightningVisualIntensity(lightningFlashIntensity);
-    }
+    if (lightningFlashIntensity > 0) lightningFlashIntensity = Math.max(0, lightningFlashIntensity - dt * 3.8);
+    if (typeof updateLightningVisualIntensity === 'function') updateLightningVisualIntensity(lightningFlashIntensity);
 }
 
-// Day/Night & HUD DOM References
 const TOTAL_CYCLE = 1200;
-let cycleElapsed = 120;
-let lastDisplayedSecond = -1;
-let currentPhaseName = "Day";
-let lastPhaseName = "";
+let cycleElapsed = 120, lastDisplayedSecond = -1, currentPhaseName = "Day", lastPhaseName = "";
 
 const dom = {
-    phoneTopTime: document.getElementById('phone-top-time'),
-    appClockTime: document.getElementById('app-clock-time'),
-    appClockPhase: document.getElementById('app-clock-phase'),
-    weatherIcon: document.getElementById('weather-icon'),
-    weatherTemp: document.getElementById('weather-temp'),
-    weatherDesc: document.getElementById('weather-desc'),
-    weatherSky: document.getElementById('weather-sky'),
-    weatherWind: document.getElementById('weather-wind'),
-    forecastList: document.getElementById('forecast-list'),
-    phoneModal: document.getElementById('phone-modal'),
-    phoneHome: document.getElementById('phone-home'),
-    healthFill: document.getElementById('health-fill'),
-    healthText: document.getElementById('health-text'),
-    staminaFill: document.getElementById('stamina-fill'),
-    staminaText: document.getElementById('stamina-text'),
-    hungerFill: document.getElementById('hunger-fill'),
-    hungerText: document.getElementById('hunger-text'),
-    thirstFill: document.getElementById('thirst-fill'),
-    thirstText: document.getElementById('thirst-text'),
-    bleedWarning: document.getElementById('bleed-warning'),
-    bleedTimer: document.getElementById('bleed-timer'),
-    qteOverlay: document.getElementById('qte-overlay'),
-    qteProgressFill: document.getElementById('qte-progress-fill'),
-    interactPrompt: document.getElementById('interact-prompt'),
-    deathScreen: document.getElementById('death-screen'),
-    redVignette: document.getElementById('red-vignette'),
-    eyelidTop: document.getElementById('eyelid-top'),
-    eyelidBottom: document.getElementById('eyelid-bottom'),
-    badgesList: document.getElementById('badges-list'),
-    badgesCountText: document.getElementById('badges-count-text'),
-    badgeToast: document.getElementById('badge-toast'),
-    badgeToastIcon: document.getElementById('badge-toast-icon'),
-    badgeToastName: document.getElementById('badge-toast-name'),
-    vendingModal: document.getElementById('vending-modal'),
-    vendingItemsGrid: document.getElementById('vending-items-grid'),
-    vendingBalance: document.getElementById('vending-balance')
+    phoneTopTime: document.getElementById('phone-top-time'), appClockTime: document.getElementById('app-clock-time'),
+    appClockPhase: document.getElementById('app-clock-phase'), weatherIcon: document.getElementById('weather-icon'),
+    weatherTemp: document.getElementById('weather-temp'), weatherDesc: document.getElementById('weather-desc'),
+    weatherSky: document.getElementById('weather-sky'), weatherWind: document.getElementById('weather-wind'),
+    forecastList: document.getElementById('forecast-list'), phoneModal: document.getElementById('phone-modal'),
+    phoneHome: document.getElementById('phone-home'), healthFill: document.getElementById('health-fill'),
+    healthText: document.getElementById('health-text'), staminaFill: document.getElementById('stamina-fill'),
+    staminaText: document.getElementById('stamina-text'), hungerFill: document.getElementById('hunger-fill'),
+    hungerText: document.getElementById('hunger-text'), thirstFill: document.getElementById('thirst-fill'),
+    thirstText: document.getElementById('thirst-text'), bleedWarning: document.getElementById('bleed-warning'),
+    bleedTimer: document.getElementById('bleed-timer'), qteOverlay: document.getElementById('qte-overlay'),
+    qteProgressFill: document.getElementById('qte-progress-fill'), interactPrompt: document.getElementById('interact-prompt'),
+    deathScreen: document.getElementById('death-screen'), redVignette: document.getElementById('red-vignette'),
+    eyelidTop: document.getElementById('eyelid-top'), eyelidBottom: document.getElementById('eyelid-bottom'),
+    badgesList: document.getElementById('badges-list'), badgesCountText: document.getElementById('badges-count-text'),
+    badgeToast: document.getElementById('badge-toast'), badgeToastIcon: document.getElementById('badge-toast-icon'),
+    badgeToastName: document.getElementById('badge-toast-name'), vendingModal: document.getElementById('vending-modal'),
+    vendingItemsGrid: document.getElementById('vending-items-grid'), vendingBalance: document.getElementById('vending-balance')
 };
 
-// Persistent Badges System
 const BADGES_STORAGE_KEY = 'sandbox3d_unlocked_badges_v1';
 const BADGE_DEFS = [
     { id: 'crashed', name: 'crashed', icon: '🚗', desc: 'Die from a car crash' },
@@ -723,22 +671,18 @@ const BADGE_DEFS = [
     { id: 'certified_doctor', name: 'certified doctor', icon: '🩺', desc: 'Use a medkit or bandaid' },
     { id: 'clutch', name: 'clutch', icon: '⏱️', desc: 'Save yourself with less than 5 seconds left' },
     { id: 'frequent_flyer', name: 'frequent flyer', icon: '✈️', desc: 'Avoid a car crash' },
-    { id: 'false_alarm', name: 'false alarm', icon: '🧪', desc: 'Take a pregnancy test (always negative)' }
+    { id: 'false_alarm', name: 'false alarm', icon: '🧪', desc: 'Take a negative pregnancy test' },
+    { id: 'homeowner', name: 'renter life', icon: '🔑', desc: 'Rent a house for $5/week' },
+    { id: 'sus_activity', name: 'ayo?!', icon: '🛏️', desc: 'Choose a + sus sleep or nap option' },
+    { id: 'baby_on_board', name: 'congrats?!', icon: '🍼', desc: 'Get a positive pregnancy test result' }
 ];
 
 let unlockedBadges = {};
-try {
-    const saved = localStorage.getItem(BADGES_STORAGE_KEY);
-    if (saved) unlockedBadges = JSON.parse(saved) || {};
-} catch (e) {
-    unlockedBadges = {};
-}
+try { const saved = localStorage.getItem(BADGES_STORAGE_KEY); if (saved) unlockedBadges = JSON.parse(saved) || {}; } catch (e) { unlockedBadges = {}; }
 
 if (dom.badgeToast) {
     Object.assign(dom.badgeToast.style, {
-        display: 'flex',
-        transform: 'translateX(calc(100% + 28px))',
-        opacity: '0',
+        display: 'flex', transform: 'translateX(calc(100% + 28px))', opacity: '0',
         transition: 'transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease'
     });
 }
@@ -753,10 +697,7 @@ function showBadgeToast(badge) {
     dom.badgeToast.style.transform = 'translateX(0)';
     dom.badgeToast.style.opacity = '1';
     clearTimeout(badgeToastTimeout);
-    badgeToastTimeout = setTimeout(() => {
-        dom.badgeToast.style.transform = 'translateX(calc(100% + 28px))';
-        dom.badgeToast.style.opacity = '0';
-    }, 3600);
+    badgeToastTimeout = setTimeout(() => { dom.badgeToast.style.transform = 'translateX(calc(100% + 28px))'; dom.badgeToast.style.opacity = '0'; }, 3600);
 }
 
 function renderBadgesUI() {
@@ -765,15 +706,7 @@ function renderBadgesUI() {
     dom.badgesCountText.textContent = `${unlockedCount} / ${BADGE_DEFS.length}`;
     dom.badgesList.innerHTML = BADGE_DEFS.map(b => {
         const isUnlocked = !!unlockedBadges[b.id];
-        return `
-            <div class="badge-item ${isUnlocked ? '' : 'locked'}">
-                <div class="badge-icon">${isUnlocked ? b.icon : '🔒'}</div>
-                <div class="badge-info">
-                    <div class="badge-title">${b.name}</div>
-                    <div class="badge-desc">${b.desc}</div>
-                </div>
-            </div>
-        `;
+        return `<div class="badge-item ${isUnlocked ? '' : 'locked'}"><div class="badge-icon">${isUnlocked ? b.icon : '🔒'}</div><div class="badge-info"><div class="badge-title">${b.name}</div><div class="badge-desc">${b.desc}</div></div></div>`;
     }).join('');
 }
 
@@ -787,13 +720,13 @@ function unlockBadge(id) {
     showBadgeToast(badge);
 }
 
-// Dynamic 10-Slot Hotbar Inventory System
 const HOTBAR_SIZE = 10;
 const slots = document.querySelectorAll('.hotbar-slot');
 const ITEM_META = {
     flashlight: { icon: '🔦', label: 'Light', stackable: false },
     phone: { icon: '📱', label: 'Phone', stackable: false },
     card: { icon: '💳', label: 'Card', stackable: false },
+    key: { icon: '🔑', label: 'Key', stackable: false },
     medkit: { icon: '🧰', label: 'Medkit', stackable: false },
     bandaid: { icon: '🩹', label: 'Bandaid', stackable: true },
     spite: { icon: '🍾', label: 'Spite', stackable: true },
@@ -805,13 +738,8 @@ const ITEM_META = {
 };
 
 let hotbarSlots = Array(HOTBAR_SIZE).fill(null);
-let selectedSlot = 0;
-let flashlightOn = false;
-let phoneOpen = false;
-let vendingOpen = false;
-let dragSourceSlot = null;
-let dragMoved = false;
-let suppressSlotClick = false;
+let selectedSlot = 0, flashlightOn = false, phoneOpen = false, vendingOpen = false, bedModalOpen = false;
+let dragSourceSlot = null, dragMoved = false, suppressSlotClick = false;
 
 function initDefaultInventory() {
     hotbarSlots = Array(HOTBAR_SIZE).fill(null);
@@ -821,26 +749,19 @@ function initDefaultInventory() {
     renderHotbarUI();
 }
 
-function getHeldItem() {
-    return hotbarSlots[selectedSlot] || null;
-}
-
+function getHeldItem() { return hotbarSlots[selectedSlot] || null; }
 const isHoldingNothing = () => getHeldItem() === null;
 
-function addItemToInventory(type, amount = 1) {
+function addItemToInventory(type, amount = 1, extra = {}) {
     const meta = ITEM_META[type];
     if (!meta) return false;
     if (meta.stackable) {
         const existingIdx = hotbarSlots.findIndex(item => item && item.type === type);
-        if (existingIdx !== -1) {
-            hotbarSlots[existingIdx].count += amount;
-            renderHotbarUI();
-            return existingIdx;
-        }
+        if (existingIdx !== -1) { hotbarSlots[existingIdx].count += amount; renderHotbarUI(); return existingIdx; }
     }
     const emptyIdx = hotbarSlots.findIndex(item => item === null);
     if (emptyIdx === -1) return false;
-    hotbarSlots[emptyIdx] = { type, count: amount };
+    hotbarSlots[emptyIdx] = { type, count: amount, ...extra };
     renderHotbarUI();
     return emptyIdx;
 }
@@ -887,62 +808,39 @@ function renderHotbarUI() {
         const item = hotbarSlots[idx];
         el.classList.toggle('active', idx === selectedSlot);
         el.style.opacity = (dragSourceSlot === idx && dragMoved) ? '0.45' : '1';
-        if (!item) {
-            el.innerHTML = `<span class="slot-key">${keyNum}</span>`;
-            return;
-        }
+        if (!item) { el.innerHTML = `<span class="slot-key">${keyNum}</span>`; return; }
         const meta = ITEM_META[item.type];
         let dotHtml = '';
         if (item.type === 'flashlight') dotHtml = `<span class="status-dot ${flashlightOn ? 'on' : ''}"></span>`;
         else if (item.type === 'phone') dotHtml = `<span class="status-dot ${phoneOpen ? 'on' : ''}"></span>`;
-        const labelText = meta.stackable ? `${meta.label} (${item.count})` : meta.label;
-        el.innerHTML = `
-            <span class="slot-key">${keyNum}</span>
-            ${dotHtml}
-            <span style="font-size:18px;pointer-events:none;">${meta.icon}</span>
-            <span class="slot-label" style="pointer-events:none;">${labelText}</span>
-        `;
+        const labelText = item.type === 'key' ? `Key #${item.houseId + 1}` : (meta.stackable ? `${meta.label} (${item.count})` : meta.label);
+        el.innerHTML = `<span class="slot-key">${keyNum}</span>${dotHtml}<span style="font-size:18px;pointer-events:none;">${meta.icon}</span><span class="slot-label" style="pointer-events:none;">${labelText}</span>`;
     });
 }
 
-// Drag-and-Drop Pointer & Touch Handlers for Hotbar Slots
 const dragGhost = document.createElement('div');
 Object.assign(dragGhost.style, {
-    position: 'fixed', pointerEvents: 'none', zIndex: '60', display: 'none',
-    width: '48px', height: '48px', borderRadius: '10px', background: 'rgba(14, 116, 144, 0.9)',
-    border: '2px solid #38bdf8', color: '#fff', fontSize: '22px', alignItems: 'center',
-    justifyContent: 'center', boxShadow: '0 8px 20px rgba(0,0,0,0.5)', transform: 'translate(-50%, -50%)'
+    position: 'fixed', pointerEvents: 'none', zIndex: '60', display: 'none', width: '48px', height: '48px',
+    borderRadius: '10px', background: 'rgba(14, 116, 144, 0.9)', border: '2px solid #38bdf8', color: '#fff',
+    fontSize: '22px', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(0,0,0,0.5)', transform: 'translate(-50%, -50%)'
 });
 document.body.appendChild(dragGhost);
 
-let dragStartX = 0;
-let dragStartY = 0;
-
+let dragStartX = 0, dragStartY = 0;
 function beginHotbarDrag(idx, clientX, clientY) {
     if (!hotbarSlots[idx]) return;
-    dragSourceSlot = idx;
-    dragMoved = false;
-    dragStartX = clientX;
-    dragStartY = clientY;
+    dragSourceSlot = idx; dragMoved = false; dragStartX = clientX; dragStartY = clientY;
 }
-
 function moveHotbarDrag(clientX, clientY) {
     if (dragSourceSlot === null) return;
     if (!dragMoved && Math.hypot(clientX - dragStartX, clientY - dragStartY) > 6) {
         dragMoved = true;
         const item = hotbarSlots[dragSourceSlot];
-        if (item) {
-            dragGhost.textContent = ITEM_META[item.type].icon;
-            dragGhost.style.display = 'flex';
-        }
+        if (item) { dragGhost.textContent = ITEM_META[item.type].icon; dragGhost.style.display = 'flex'; }
         renderHotbarUI();
     }
-    if (dragMoved) {
-        dragGhost.style.left = `${clientX}px`;
-        dragGhost.style.top = `${clientY}px`;
-    }
+    if (dragMoved) { dragGhost.style.left = `${clientX}px`; dragGhost.style.top = `${clientY}px`; }
 }
-
 function endHotbarDrag(clientX, clientY) {
     if (dragSourceSlot === null) return;
     dragGhost.style.display = 'none';
@@ -954,25 +852,13 @@ function endHotbarDrag(clientX, clientY) {
             if (targetIdx !== -1) swapHotbarSlots(dragSourceSlot, targetIdx);
         }
     }
-    dragSourceSlot = null;
-    dragMoved = false;
-    renderHotbarUI();
+    dragSourceSlot = null; dragMoved = false; renderHotbarUI();
 }
-
 window.addEventListener('mousemove', e => moveHotbarDrag(e.clientX, e.clientY));
 window.addEventListener('mouseup', e => endHotbarDrag(e.clientX, e.clientY));
-window.addEventListener('touchmove', e => {
-    if (dragSourceSlot !== null && e.touches.length > 0) {
-        moveHotbarDrag(e.touches[0].clientX, e.touches[0].clientY);
-    }
-}, { passive: true });
-window.addEventListener('touchend', e => {
-    if (dragSourceSlot !== null && e.changedTouches.length > 0) {
-        endHotbarDrag(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-    }
-});
+window.addEventListener('touchmove', e => { if (dragSourceSlot !== null && e.touches.length > 0) moveHotbarDrag(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+window.addEventListener('touchend', e => { if (dragSourceSlot !== null && e.changedTouches.length > 0) endHotbarDrag(e.changedTouches[0].clientX, e.changedTouches[0].clientY); });
 
-// Vending Machine Catalog & Purchase Logic
 const VENDING_CATALOG = [
     { id: 'spite', name: 'Spite', icon: '🍾', price: 2.00, desc: 'Green bottle (+30 Thirst, +5 Stamina)' },
     { id: 'water', name: 'Water Bottle', icon: '💧', price: 1.50, desc: 'Crisp hydration (+45 Thirst)' },
@@ -986,61 +872,118 @@ const VENDING_CATALOG = [
 function openVendingModal() {
     if (!dom.vendingModal) return;
     if (phoneOpen) togglePhone(false);
+    closeBedModal();
     vendingOpen = true;
     renderVendingUI();
     dom.vendingModal.style.display = 'flex';
 }
-
-window.closeVendingModal = function() {
-    vendingOpen = false;
-    if (dom.vendingModal) dom.vendingModal.style.display = 'none';
-};
+window.closeVendingModal = function() { vendingOpen = false; if (dom.vendingModal) dom.vendingModal.style.display = 'none'; };
 
 function renderVendingUI() {
     if (!dom.vendingItemsGrid || !dom.vendingBalance) return;
     dom.vendingBalance.textContent = `$${player.balance.toFixed(2)}`;
     dom.vendingItemsGrid.innerHTML = VENDING_CATALOG.map(item => {
         const canAfford = player.balance >= item.price;
-        return `
-            <div class="vending-item-row">
-                <div class="vending-item-left">
-                    <span class="vending-item-icon">${item.icon}</span>
-                    <div>
-                        <div class="vending-item-name">${item.name}</div>
-                        <div class="vending-item-desc">${item.desc}</div>
-                    </div>
-                </div>
-                <button class="vending-buy-btn" type="button" ${canAfford ? '' : 'disabled'} onclick="buyVendingItem('${item.id}')">
-                    $${item.price.toFixed(2)}
-                </button>
-            </div>
-        `;
+        return `<div class="vending-item-row"><div class="vending-item-left"><span class="vending-item-icon">${item.icon}</span><div><div class="vending-item-name">${item.name}</div><div class="vending-item-desc">${item.desc}</div></div></div><button class="vending-buy-btn" type="button" ${canAfford ? '' : 'disabled'} onclick="buyVendingItem('${item.id}')">$${item.price.toFixed(2)}</button></div>`;
     }).join('');
 }
 
 window.buyVendingItem = function(itemId) {
     const item = VENDING_CATALOG.find(i => i.id === itemId);
     if (!item) return;
-    if (player.balance < item.price) {
-        showStatusToast('Insufficient card balance!', '#ef4444');
-        return;
-    }
-    if (item.id === 'medkit' && getTotalItemCount('medkit') > 0) {
-        showStatusToast('You already have a Medkit!', '#f59e0b');
-        return;
-    }
+    if (player.balance < item.price) { showStatusToast('Insufficient card balance!', '#ef4444'); return; }
+    if (item.id === 'medkit' && getTotalItemCount('medkit') > 0) { showStatusToast('You already have a Medkit!', '#f59e0b'); return; }
     const slotIdx = addItemToInventory(item.id, 1);
-    if (slotIdx === false) {
-        showStatusToast('Inventory full!', '#ef4444');
-        return;
-    }
+    if (slotIdx === false) { showStatusToast('Inventory full!', '#ef4444'); return; }
     addWalletTransaction(-item.price, `Vending: ${item.name}`);
     selectHotbarSlot(slotIdx);
     renderVendingUI();
     showStatusToast(`Bought ${item.name} (-$${item.price.toFixed(2)})`, '#22c55e');
 };
 
-// Wallet App Injection into Phone Modal
+const bedModal = document.createElement('div');
+Object.assign(bedModal.style, {
+    display: 'none', position: 'fixed', inset: '0', zIndex: '38', background: 'rgba(2, 6, 23, 0.72)',
+    backdropFilter: 'blur(4px)', alignItems: 'center', justifyContent: 'center', padding: '16px'
+});
+bedModal.innerHTML = `
+    <div class="vending-card" style="max-width:340px;">
+        <div class="vending-header">
+            <span>🛏️ Bed Options</span>
+            <button id="bed-close-btn" type="button" style="background:rgba(51,65,85,0.85);color:#f8fafc;border:none;width:30px;height:30px;border-radius:8px;font-weight:800;cursor:pointer;">✕</button>
+        </div>
+        <div id="bed-options-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+`;
+document.body.appendChild(bedModal);
+document.getElementById('bed-close-btn').onclick = () => closeBedModal();
+
+function openBedModal() {
+    if (phoneOpen) togglePhone(false);
+    closeVendingModal();
+    bedModalOpen = true;
+    const isNightOrDusk = (currentPhaseName === 'Night' || currentPhaseName === 'Dusk');
+    const primaryMode = isNightOrDusk ? 'sleep' : 'nap';
+    const primaryLabel = isNightOrDusk ? '🌙 Sleep (Skip Night, +Hunger/Thirst Drain)' : '☀️ 3hr Nap (+Stamina & +10 HP)';
+    const susMode = isNightOrDusk ? 'sleep_sus' : 'nap_sus';
+    const susLabel = isNightOrDusk ? '🌙 Sleep + sus' : '☀️ 3hr Nap + sus';
+    document.getElementById('bed-options-list').innerHTML = `
+        <button class="vending-buy-btn" style="width:100%;padding:11px;font-size:13px;" onclick="startSleepCutscene('${primaryMode}')">${primaryLabel}</button>
+        <button class="vending-buy-btn" style="width:100%;padding:11px;font-size:13px;background:linear-gradient(135deg,#db2777,#f43f5e);box-shadow:0 3px 0 #9f1239;" onclick="startSleepCutscene('${susMode}')">${susLabel}</button>
+    `;
+    bedModal.style.display = 'flex';
+}
+function closeBedModal() { bedModalOpen = false; bedModal.style.display = 'none'; }
+
+const charModal = document.createElement('div');
+Object.assign(charModal.style, {
+    display: 'flex', position: 'fixed', inset: '0', zIndex: '70', background: 'rgba(2, 6, 23, 0.92)',
+    backdropFilter: 'blur(8px)', alignItems: 'center', justifyContent: 'center', padding: '16px'
+});
+charModal.innerHTML = `
+    <div class="vending-card" style="max-width:360px;border-color:#38bdf8;">
+        <div class="vending-header" style="justify-content:center;font-size:17px;">👤 Create Your Character</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+            <label style="font-size:12px;font-weight:700;color:#94a3b8;">Character Name</label>
+            <div style="display:flex;gap:6px;">
+                <input id="char-name-input" type="text" value="Timmy" maxlength="24" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;border-radius:9px;padding:8px 10px;font-size:13px;font-weight:700;outline:none;">
+                <button id="char-rand-btn" type="button" class="vending-buy-btn" style="padding:8px 11px;">🎲 Random</button>
+            </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+            <label style="font-size:12px;font-weight:700;color:#94a3b8;">Gender (Changes Rig Appearance)</label>
+            <div style="display:flex;gap:8px;">
+                <button id="gender-male-btn" type="button" class="vending-buy-btn" style="flex:1;padding:9px;">♂ Male</button>
+                <button id="gender-female-btn" type="button" class="vending-buy-btn" style="flex:1;padding:9px;background:#334155;box-shadow:none;">♀ Female</button>
+            </div>
+        </div>
+        <button id="char-start-btn" type="button" class="vending-buy-btn" style="width:100%;padding:11px;font-size:14px;background:linear-gradient(135deg,#059669,#10b981);box-shadow:0 3px 0 #065f46;margin-top:4px;">Enter World</button>
+    </div>
+`;
+document.body.appendChild(charModal);
+
+let selectedGender = 'Male';
+const maleBtn = document.getElementById('gender-male-btn');
+const femaleBtn = document.getElementById('gender-female-btn');
+function updateGenderButtons() {
+    maleBtn.style.background = selectedGender === 'Male' ? 'linear-gradient(135deg,#0284c7,#0ea5e9)' : '#334155';
+    femaleBtn.style.background = selectedGender === 'Female' ? 'linear-gradient(135deg,#db2777,#ec4899)' : '#334155';
+}
+maleBtn.onclick = () => { selectedGender = 'Male'; updateGenderButtons(); };
+femaleBtn.onclick = () => { selectedGender = 'Female'; updateGenderButtons(); };
+document.getElementById('char-rand-btn').onclick = () => {
+    document.getElementById('char-name-input').value = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
+};
+document.getElementById('char-start-btn').onclick = () => {
+    const raw = document.getElementById('char-name-input').value.trim();
+    playerName = raw || 'Timmy';
+    applyGenderAppearance(selectedGender);
+    charModal.style.display = 'none';
+    gameStarted = true;
+    renderWalletUI();
+    showStatusToast(`Welcome, ${playerName} (${playerGender})!`, '#38bdf8');
+};
+
 const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
 (function buildWalletApp() {
     if (!dom.phoneHome || !dom.phoneModal) return;
@@ -1061,7 +1004,7 @@ const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
             <span style="width:44px;"></span>
         </div>
         <div class="wallet-card">
-            <div style="font-size:10px;opacity:0.8;letter-spacing:0.6px;text-transform:uppercase;">Credit Card Balance</div>
+            <div id="wallet-holder-name" style="font-size:10px;opacity:0.85;letter-spacing:0.6px;text-transform:uppercase;">Timmy • Credit Card</div>
             <div id="wallet-balance-text" style="font-size:24px;font-weight:800;margin:2px 0;">$20.00</div>
             <div style="font-size:11px;opacity:0.85;font-family:monospace;">•••• •••• •••• 4026</div>
         </div>
@@ -1069,23 +1012,18 @@ const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
         <div id="wallet-tx-list"></div>
     `;
     screen.appendChild(walletView);
+    dom.walletHolderName = document.getElementById('wallet-holder-name');
     dom.walletBalanceText = document.getElementById('wallet-balance-text');
     dom.walletTxList = document.getElementById('wallet-tx-list');
 })();
 
 function renderWalletUI() {
     if (!dom.walletBalanceText || !dom.walletTxList) return;
+    if (dom.walletHolderName) dom.walletHolderName.textContent = `${playerName} (${playerGender})`;
     dom.walletBalanceText.textContent = `$${player.balance.toFixed(2)}`;
     dom.walletTxList.innerHTML = walletTransactions.map(tx => {
         const isPos = tx.amount >= 0;
-        const sign = isPos ? '+' : '-';
-        const col = isPos ? '#34d399' : '#f87171';
-        return `
-            <div class="wallet-tx-row">
-                <span style="font-size:11px;color:#e2e8f0;line-height:1.25;">${tx.reason}</span>
-                <span style="font-size:11px;font-weight:700;color:${col};white-space:nowrap;">${sign}$${Math.abs(tx.amount).toFixed(2)}</span>
-            </div>
-        `;
+        return `<div class="wallet-tx-row"><span style="font-size:11px;color:#e2e8f0;line-height:1.25;">${tx.reason}</span><span style="font-size:11px;font-weight:700;color:${isPos ? '#34d399' : '#f87171'};white-space:nowrap;">${isPos ? '+' : '-'}$${Math.abs(tx.amount).toFixed(2)}</span></div>`;
     }).join('');
 }
 
@@ -1096,15 +1034,9 @@ function addWalletTransaction(amount, reason) {
     renderWalletUI();
 }
 
-// Sky, Lighting & Weather UI Updates
-const COL_DAY = new THREE.Color(0x7dd3fc);
-const COL_DUSK = new THREE.Color(0xf97316);
-const COL_NIGHT = new THREE.Color(0x060b19);
-const COL_DAWN = new THREE.Color(0xfb7185);
-const COL_STORM = new THREE.Color(0x1e293b);
-const COL_WHITE = new THREE.Color(0xffffff);
-const skyTarget = new THREE.Color();
-const lightCol = new THREE.Color();
+const COL_DAY = new THREE.Color(0x7dd3fc), COL_DUSK = new THREE.Color(0xf97316), COL_NIGHT = new THREE.Color(0x060b19);
+const COL_DAWN = new THREE.Color(0xfb7185), COL_STORM = new THREE.Color(0x1e293b), COL_WHITE = new THREE.Color(0xffffff);
+const skyTarget = new THREE.Color(), lightCol = new THREE.Color();
 
 function renderWeatherUI() {
     if (!dom.weatherTemp) return;
@@ -1115,101 +1047,70 @@ function renderWeatherUI() {
     dom.weatherSky.textContent = currentWeather === 'Clear' ? 'Clear' : 'Overcast';
     dom.weatherWind.textContent = currentWeather === 'Thunder' ? '24 mph NNW' : '8 mph W';
     const icons = { Clear: '☀️', Rain: '🌧️', Thunder: '⛈️' };
-    dom.forecastList.innerHTML = sevenDayForecast.map((e, i) => `
-        <div class="forecast-row">
-            <span style="color:#e2e8f0;width:74px;">${i === 0 ? 'Today' : `${WEEK_DAYS[(currentDayNumber + i) % 7]} (D${currentDayNumber + i})`}</span>
-            <span>${icons[e.weather]} ${e.weather}</span>
-            <span style="font-weight:600;color:#38bdf8">${e.high}° / <span style="color:#94a3b8">${e.low}°</span></span>
-        </div>
-    `).join('');
+    dom.forecastList.innerHTML = sevenDayForecast.map((e, i) => `<div class="forecast-row"><span style="color:#e2e8f0;width:74px;">${i === 0 ? 'Today' : `${WEEK_DAYS[(currentDayNumber + i) % 7]} (D${currentDayNumber + i})`}</span><span>${icons[e.weather]} ${e.weather}</span><span style="font-weight:600;color:#38bdf8">${e.high}° / <span style="color:#94a3b8">${e.low}°</span></span></div>`).join('');
+}
+
+function advanceDay() {
+    currentDayNumber++;
+    sevenDayForecast.shift();
+    const w = genWeather();
+    const high = w === 'Clear' ? 75 : 63;
+    sevenDayForecast.push({ weather: w, high, low: high - 16 });
+    currentWeather = sevenDayForecast[0].weather;
+    if (typeof setRainVisible === 'function') setRainVisible(currentWeather !== 'Clear');
+
+    if (currentDayNumber > 1 && (currentDayNumber - 1) % 7 === 0) {
+        _houses.forEach(h => {
+            if (h.rented) {
+                if (player.balance >= 5.00) {
+                    addWalletTransaction(-5.00, `Weekly Rent: ${h.name}`);
+                    showStatusToast(`Paid $5.00 weekly rent for ${h.name}`, '#38bdf8');
+                } else {
+                    h.rented = false;
+                    if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(h, false);
+                    for (let i = 0; i < HOTBAR_SIZE; i++) {
+                        if (hotbarSlots[i] && hotbarSlots[i].type === 'key' && hotbarSlots[i].houseId === h.id) hotbarSlots[i] = null;
+                    }
+                    renderHotbarUI();
+                    showStatusToast(`Evicted from ${h.name} (Couldn't afford $5 rent)!`, '#ef4444');
+                }
+            }
+        });
+    }
+    if (dom.appClockPhase) dom.appClockPhase.textContent = `Day ${currentDayNumber} • ${currentPhaseName}`;
+    renderWeatherUI();
 }
 
 function updateDayNightCycle(dt) {
     cycleElapsed += dt;
     if (cycleElapsed >= TOTAL_CYCLE) {
         cycleElapsed %= TOTAL_CYCLE;
-        currentDayNumber++;
-        sevenDayForecast.shift();
-        const w = genWeather();
-        const high = w === 'Clear' ? 75 : 63;
-        sevenDayForecast.push({ weather: w, high, low: high - 16 });
-        currentWeather = sevenDayForecast[0].weather;
-        if (typeof setRainVisible === 'function') setRainVisible(currentWeather !== 'Clear');
-        renderWeatherUI();
+        advanceDay();
     }
 
     let ang = 0, sInt = 1.15, aInt = 0.5, hrs = 6, stars = 0;
     if (cycleElapsed < 660) {
-        currentPhaseName = "Day";
-        const t = cycleElapsed / 660;
-        ang = t * Math.PI;
-        hrs = 6 + t * 12;
-        skyTarget.copy(COL_DAY);
-        lightCol.setHex(0xfffbeb);
+        currentPhaseName = "Day"; const t = cycleElapsed / 660; ang = t * Math.PI; hrs = 6 + t * 12; skyTarget.copy(COL_DAY); lightCol.setHex(0xfffbeb);
     } else if (cycleElapsed < 720) {
-        currentPhaseName = "Dusk";
-        const t = (cycleElapsed - 660) / 60;
-        ang = Math.PI + t * 0.18;
-        hrs = 18 + t * 1.5;
-        skyTarget.lerpColors(COL_DUSK, COL_NIGHT, t);
-        lightCol.setHex(0xfb923c);
-        sInt = 0.4;
-        aInt = 0.2;
-        stars = t * 0.9;
+        currentPhaseName = "Dusk"; const t = (cycleElapsed - 660) / 60; ang = Math.PI + t * 0.18; hrs = 18 + t * 1.5; skyTarget.lerpColors(COL_DUSK, COL_NIGHT, t); lightCol.setHex(0xfb923c); sInt = 0.4; aInt = 0.2; stars = t * 0.9;
     } else if (cycleElapsed < 1140) {
-        currentPhaseName = "Night";
-        const t = (cycleElapsed - 720) / 420;
-        ang = Math.PI + 0.18 + t * 2.78;
-        hrs = (19.5 + t * 9) % 24;
-        skyTarget.copy(COL_NIGHT);
-        lightCol.setHex(0x3b82f6);
-        sInt = 0.25;
-        aInt = 0.14;
-        stars = 0.95;
+        currentPhaseName = "Night"; const t = (cycleElapsed - 720) / 420; ang = Math.PI + 0.18 + t * 2.78; hrs = (19.5 + t * 9) % 24; skyTarget.copy(COL_NIGHT); lightCol.setHex(0x3b82f6); sInt = 0.25; aInt = 0.14; stars = 0.95;
     } else {
-        currentPhaseName = "Dawn";
-        const t = (cycleElapsed - 1140) / 60;
-        ang = 6.1 + t * 0.18;
-        hrs = 4.5 + t * 1.5;
-        skyTarget.lerpColors(COL_NIGHT, COL_DAWN, t);
-        lightCol.setHex(0xfb923c);
-        sInt = 0.6;
-        aInt = 0.3;
-        stars = (1 - t) * 0.9;
+        currentPhaseName = "Dawn"; const t = (cycleElapsed - 1140) / 60; ang = 6.1 + t * 0.18; hrs = 4.5 + t * 1.5; skyTarget.lerpColors(COL_NIGHT, COL_DAWN, t); lightCol.setHex(0xfb923c); sInt = 0.6; aInt = 0.3; stars = (1 - t) * 0.9;
     }
 
     let fogDensity = 0.011;
-    if (currentWeather !== 'Clear') {
-        skyTarget.lerp(COL_STORM, 0.78);
-        sInt *= 0.45;
-        stars *= 0.1;
-        fogDensity = 0.015;
-    }
-    if (lightningFlashIntensity > 0) {
-        skyTarget.lerp(COL_WHITE, Math.min(1, lightningFlashIntensity * 0.6));
-    }
+    if (currentWeather !== 'Clear') { skyTarget.lerp(COL_STORM, 0.78); sInt *= 0.45; stars *= 0.1; fogDensity = 0.015; }
+    if (lightningFlashIntensity > 0) skyTarget.lerp(COL_WHITE, Math.min(1, lightningFlashIntensity * 0.6));
 
     if (typeof updateSkyAndSunVisuals === 'function') {
-        updateSkyAndSunVisuals({
-            skyTarget,
-            lightCol,
-            sInt,
-            aInt,
-            stars,
-            ang,
-            isClear: currentWeather === 'Clear',
-            fogDensity,
-            playerX: player.position.x,
-            playerZ: player.position.z
-        });
+        updateSkyAndSunVisuals({ skyTarget, lightCol, sInt, aInt, stars, ang, isClear: currentWeather === 'Clear', fogDensity, playerX: player.position.x, playerZ: player.position.z });
     }
 
     const sec = Math.floor(hrs * 3600);
     if (sec !== lastDisplayedSecond) {
         lastDisplayedSecond = sec;
-        const h24 = Math.floor(hrs);
-        const m = Math.floor((hrs - h24) * 60);
-        const h12 = h24 % 12 || 12;
+        const h24 = Math.floor(hrs), m = Math.floor((hrs - h24) * 60), h12 = h24 % 12 || 12;
         const tStr = `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h24 >= 12 ? 'PM' : 'AM'}`;
         if (dom.phoneTopTime) dom.phoneTopTime.textContent = tStr;
         if (dom.appClockTime) dom.appClockTime.textContent = tStr;
@@ -1221,7 +1122,6 @@ function updateDayNightCycle(dt) {
     }
 }
 
-// Flashlight & Phone Controls
 const flashLight = new THREE.SpotLight(0xfff9db, 0, 55, Math.PI / 5.5, 0.35, 1.1);
 camera.add(flashLight);
 flashLight.position.set(0.25, -0.2, -0.2);
@@ -1238,16 +1138,10 @@ function selectHotbarSlot(i) {
     togglePhone(held?.type === 'phone');
     renderHotbarUI();
 }
-
-function toggleFlashlight() {
-    flashlightOn = !flashlightOn;
-    flashLight.intensity = flashlightOn ? 2.8 : 0;
-    renderHotbarUI();
-}
-
+function toggleFlashlight() { flashlightOn = !flashlightOn; flashLight.intensity = flashlightOn ? 2.8 : 0; renderHotbarUI(); }
 function togglePhone(f) {
     phoneOpen = typeof f === 'boolean' ? f : !phoneOpen;
-    if (phoneOpen && vendingOpen) closeVendingModal();
+    if (phoneOpen) { closeVendingModal(); closeBedModal(); }
     if (dom.phoneModal) dom.phoneModal.style.display = phoneOpen ? 'flex' : 'none';
     renderHotbarUI();
 }
@@ -1264,25 +1158,21 @@ function activateHeldItem() {
     else if (held.type === 'bignac') useBigNac();
     else if (held.type === 'chips') useChips();
     else if (held.type === 'pregtest') usePregnancyTest();
-    else if (held.type === 'card') {
-        togglePhone(true);
-        window.openApp('wallet');
-    }
+    else if (held.type === 'card') { togglePhone(true); window.openApp('wallet'); }
 }
 
 slots.forEach((el, idx) => {
     el.addEventListener('mousedown', e => {
-        if (e.button !== 0 || carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead) return;
-        e.stopPropagation();
-        beginHotbarDrag(idx, e.clientX, e.clientY);
+        if (e.button !== 0 || !gameStarted || carEvent.active || rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead) return;
+        e.stopPropagation(); beginHotbarDrag(idx, e.clientX, e.clientY);
     });
     el.addEventListener('touchstart', e => {
-        if (carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead) return;
+        if (!gameStarted || carEvent.active || rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead) return;
         if (e.touches.length > 0) beginHotbarDrag(idx, e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
     el.addEventListener('click', () => {
         if (suppressSlotClick) { suppressSlotClick = false; return; }
-        if (carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead) return;
+        if (!gameStarted || carEvent.active || rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead) return;
         if (selectedSlot === idx) activateHeldItem();
         else selectHotbarSlot(idx);
     });
@@ -1296,43 +1186,15 @@ window.openApp = (n) => {
     if (n === 'wallet') renderWalletUI();
     if (n === 'badges') renderBadgesUI();
 };
+window.goHome = () => { document.querySelectorAll('.app-view').forEach(v => v.style.display = 'none'); if (dom.phoneHome) dom.phoneHome.style.display = 'grid'; };
 
-window.goHome = () => {
-    document.querySelectorAll('.app-view').forEach(v => v.style.display = 'none');
-    if (dom.phoneHome) dom.phoneHome.style.display = 'grid';
-};
-
-// Player State (Includes Slow-Draining Hunger & Thirst)
 const player = {
-    position: new THREE.Vector3(-8, 1.66, 0),
-    velocity: new THREE.Vector3(),
-    yaw: 0,
-    pitch: 0,
-    radius: 0.38,
-    standingHeight: 1.66,
-    crouchHeight: 0.98,
-    currentHeight: 1.66,
-    groundY: 0,
-    isGrounded: true,
-    isCrouching: false,
-    health: 100,
-    maxHealth: 100,
-    stamina: 100,
-    maxStamina: 100,
-    hunger: 100,
-    maxHunger: 100,
-    thirst: 100,
-    maxThirst: 100,
-    staminaRegenDelay: 0,
-    bleeding: false,
-    bleedRemaining: 0,
-    bleedTotal: 45.0,
-    bleedCause: null,
-    kidneyRemoved: false,
-    isDead: false,
-    activeBandaidTimer: 0,
-    damageFlash: 0,
-    balance: 20.00
+    position: new THREE.Vector3(-8, 1.66, 0), velocity: new THREE.Vector3(), yaw: 0, pitch: 0,
+    radius: 0.38, standingHeight: 1.66, crouchHeight: 0.98, currentHeight: 1.66, groundY: 0,
+    isGrounded: true, isCrouching: false, health: 100, maxHealth: 100, stamina: 100, maxStamina: 100,
+    hunger: 100, maxHunger: 100, thirst: 100, maxThirst: 100, staminaRegenDelay: 0,
+    bleeding: false, bleedRemaining: 0, bleedTotal: 45.0, bleedCause: null,
+    kidneyRemoved: false, isDead: false, activeBandaidTimer: 0, damageFlash: 0, balance: 20.00, didSus: false
 };
 
 function triggerPlayerDeath(cause = null) {
@@ -1341,14 +1203,9 @@ function triggerPlayerDeath(cause = null) {
     else if (player.kidneyRemoved) unlockBadge('botched_operation');
     else if (cause === 'car' || player.bleedCause === 'car') unlockBadge('crashed');
 
-    player.health = 0;
-    player.isDead = true;
-    player.bleeding = false;
-    player.bleedCause = null;
-    player.activeBandaidTimer = 0;
-    directStrikeState.pending = false;
-    ozoneWarningEl.style.display = 'none';
-    closeVendingModal();
+    player.health = 0; player.isDead = true; player.bleeding = false; player.bleedCause = null; player.activeBandaidTimer = 0;
+    directStrikeState.pending = false; ozoneWarningEl.style.display = 'none';
+    closeVendingModal(); closeBedModal();
     if (dom.interactPrompt) dom.interactPrompt.style.display = 'none';
     if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
     if (dom.redVignette) dom.redVignette.style.opacity = '0.85';
@@ -1357,109 +1214,64 @@ function triggerPlayerDeath(cause = null) {
     if (dom.deathScreen) dom.deathScreen.style.display = 'flex';
 }
 
-// Rebirth Cutscene
-const rebirthAnim = {
-    active: false, timer: 0, duration: 2.3, burstSpawned: false,
-    camPos: new THREE.Vector3(), camLook: new THREE.Vector3()
-};
+const rebirthAnim = { active: false, timer: 0, duration: 2.3, burstSpawned: false, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
 
 window.rebirthPlayer = function() {
     Object.assign(player, {
-        health: 100,
-        stamina: 100,
-        hunger: 100,
-        thirst: 100,
-        staminaRegenDelay: 0,
-        bleeding: false,
-        bleedRemaining: 0,
-        bleedTotal: 45.0,
-        bleedCause: null,
-        kidneyRemoved: false,
-        isDead: false,
-        activeBandaidTimer: 0,
-        damageFlash: 0,
-        isCrouching: false
+        health: 100, stamina: 100, hunger: 100, thirst: 100, staminaRegenDelay: 0,
+        bleeding: false, bleedRemaining: 0, bleedTotal: 45.0, bleedCause: null,
+        kidneyRemoved: false, isDead: false, activeBandaidTimer: 0, damageFlash: 0, isCrouching: false, didSus: false
     });
     player.position.set(_gravePos.x, 1.66, _gravePos.z + 0.15);
-    player.yaw = Math.PI;
-    player.pitch = 0;
-    player.velocity.set(0, 0, 0);
+    player.yaw = Math.PI; player.pitch = 0; player.velocity.set(0, 0, 0);
 
+    _houses.forEach(h => { h.rented = false; if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(h, false); });
     initDefaultInventory();
     selectHotbarSlot(0);
-    closeVendingModal();
+    closeVendingModal(); closeBedModal();
     if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
     if (dom.deathScreen) dom.deathScreen.style.display = 'none';
     if (dom.redVignette) dom.redVignette.style.opacity = '0';
-    endCarEvent();
-    lightningAnim.active = false;
-    rebirthAnim.active = true;
-    rebirthAnim.timer = 0;
-    rebirthAnim.burstSpawned = false;
-    setLayerRec(rig.pelvis, 0);
-    setLayerRec(rig.headGroup, 0);
-    rig.headGroup.visible = true;
+    endCarEvent(); lightningAnim.active = false;
+    rebirthAnim.active = true; rebirthAnim.timer = 0; rebirthAnim.burstSpawned = false;
+    setLayerRec(rig.pelvis, 0); setLayerRec(rig.headGroup, 0); rig.headGroup.visible = true;
 };
 
 function updateRebirthAnimation(dt) {
     if (!rebirthAnim.active) return;
     rebirthAnim.timer += dt;
-    const t = rebirthAnim.timer;
-    const openF = Math.max(0, 1 - t / 0.65);
-    if (dom.eyelidTop && dom.eyelidBottom) {
-        dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${openF * 50}vh`;
-    }
+    const t = rebirthAnim.timer, openF = Math.max(0, 1 - t / 0.65);
+    if (dom.eyelidTop && dom.eyelidBottom) dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${openF * 50}vh`;
     rebirthAnim.camPos.set(_gravePos.x - 3.6, 2.35, _gravePos.z + 3.8);
     rebirthAnim.camLook.set(_gravePos.x, 0.95, _gravePos.z - 0.1);
     camera.position.lerp(rebirthAnim.camPos, Math.min(1, 10 * dt));
     camera.lookAt(rebirthAnim.camLook);
 
     if (t >= 1.35) {
-        if (!rebirthAnim.burstSpawned) {
-            rebirthAnim.burstSpawned = true;
-            if (typeof spawnDirtBurst === 'function') spawnDirtBurst();
-        }
+        if (!rebirthAnim.burstSpawned) { rebirthAnim.burstSpawned = true; if (typeof spawnDirtBurst === 'function') spawnDirtBurst(); }
         player.position.z = THREE.MathUtils.lerp(_gravePos.z + 0.15, _gravePos.z + 1.55, Math.min(1, (t - 1.35) / 0.95));
     }
     if (t >= rebirthAnim.duration) {
         rebirthAnim.active = false;
-        if (dom.eyelidTop && dom.eyelidBottom) {
-            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
-        }
-        rig.headGroup.visible = false;
-        setLayerRec(rig.headGroup, 1);
-        lastBodyLayer = -1;
-        lastHeadVisible = false;
+        if (dom.eyelidTop && dom.eyelidBottom) dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
+        rig.headGroup.visible = false; setLayerRec(rig.headGroup, 1); lastBodyLayer = -1; lastHeadVisible = false;
     }
 }
 
-// Crosswalk QTE & Car Event
-const carEvent = {
-    active: false, phase: 'none', progress: 22, carZ: -45, laneX: 0,
-    dodgeSide: 1, dodgeStartX: 0, dodgeTargetX: 6, animTimer: 0, cooldown: 0,
-    camPos: new THREE.Vector3(), camLook: new THREE.Vector3()
-};
+const carEvent = { active: false, phase: 'none', progress: 22, carZ: -45, laneX: 0, dodgeSide: 1, dodgeStartX: 0, dodgeTargetX: 6, animTimer: 0, cooldown: 0, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
 const isOnCrosswalk = (z) => _crosswalkZ.some(cz => Math.abs(z - cz) <= _crosswalkHalfDepth);
 
 function triggerCarEvent() {
     Object.assign(carEvent, {
-        active: true,
-        phase: 'qte',
-        progress: 24,
-        laneX: player.position.x,
-        carZ: player.position.z - 46,
-        dodgeSide: player.position.x >= 0 ? 1 : -1,
-        dodgeStartX: player.position.x,
-        animTimer: 0
+        active: true, phase: 'qte', progress: 24, laneX: player.position.x, carZ: player.position.z - 46,
+        dodgeSide: player.position.x >= 0 ? 1 : -1, dodgeStartX: player.position.x, animTimer: 0
     });
     carEvent.dodgeTargetX = carEvent.dodgeSide * 6.0;
     if (typeof spawnCarOnRoad === 'function') spawnCarOnRoad(carEvent.laneX, carEvent.carZ);
     if (phoneOpen) togglePhone(false);
-    closeVendingModal();
+    closeVendingModal(); closeBedModal();
     player.isCrouching = false;
-    setLayerRec(rig.pelvis, 0);
-    setLayerRec(rig.headGroup, 0);
-    rig.headGroup.visible = true;
+    setLayerRec(rig.pelvis, 0); setLayerRec(rig.headGroup, 0); rig.headGroup.visible = true;
     if (dom.qteOverlay) dom.qteOverlay.style.display = 'flex';
     if (dom.qteProgressFill) dom.qteProgressFill.style.width = '24%';
 }
@@ -1469,9 +1281,7 @@ function mashQTE() {
     carEvent.progress = Math.min(100, carEvent.progress + 15);
     if (dom.qteProgressFill) dom.qteProgressFill.style.width = `${carEvent.progress}%`;
     if (carEvent.progress >= 100) {
-        unlockBadge('frequent_flyer');
-        carEvent.phase = 'dodge_anim';
-        carEvent.animTimer = 0;
+        unlockBadge('frequent_flyer'); carEvent.phase = 'dodge_anim'; carEvent.animTimer = 0;
         if (dom.qteOverlay) dom.qteOverlay.style.display = 'none';
     }
 }
@@ -1482,22 +1292,16 @@ if (qteBtn) {
 }
 
 function endCarEvent() {
-    carEvent.active = false;
-    carEvent.phase = 'none';
+    carEvent.active = false; carEvent.phase = 'none';
     if (typeof hideCarOnRoad === 'function') hideCarOnRoad();
     carEvent.cooldown = 3.0;
-    if (!rebirthAnim.active && !lightningAnim.active) {
-        rig.headGroup.visible = false;
-        setLayerRec(rig.headGroup, 1);
-        lastBodyLayer = -1;
-        lastHeadVisible = false;
-    }
+    if (!rebirthAnim.active && !lightningAnim.active) { rig.headGroup.visible = false; setLayerRec(rig.headGroup, 1); lastBodyLayer = -1; lastHeadVisible = false; }
 }
 
 function updateCarEvent(dt) {
     if (carEvent.cooldown > 0) carEvent.cooldown -= dt;
     if (!carEvent.active) {
-        if (!player.isDead && !rebirthAnim.active && !lightningAnim.active && carEvent.cooldown <= 0 && Math.abs(player.position.x) < 4.4 && !isOnCrosswalk(player.position.z)) {
+        if (gameStarted && !player.isDead && !rebirthAnim.active && !lightningAnim.active && !sleepAnim.active && carEvent.cooldown <= 0 && Math.abs(player.position.x) < 4.4 && !isOnCrosswalk(player.position.z)) {
             triggerCarEvent();
         }
         return;
@@ -1514,15 +1318,10 @@ function updateCarEvent(dt) {
         carEvent.progress = Math.max(0, carEvent.progress - 22 * dt);
         if (dom.qteProgressFill) dom.qteProgressFill.style.width = `${carEvent.progress}%`;
         if (carEvent.carZ >= p.z - 2.2) {
-            carEvent.phase = 'hit_anim';
-            carEvent.animTimer = 0;
+            carEvent.phase = 'hit_anim'; carEvent.animTimer = 0;
             if (dom.qteOverlay) dom.qteOverlay.style.display = 'none';
-            player.health = Math.max(5, player.health - 30);
-            player.bleeding = true;
-            player.bleedCause = 'car';
-            player.bleedTotal = 45.0;
-            player.bleedRemaining = 45.0;
-            player.damageFlash = 1.0;
+            player.health = Math.max(5, player.health - 30); player.bleeding = true; player.bleedCause = 'car';
+            player.bleedTotal = 45.0; player.bleedRemaining = 45.0; player.damageFlash = 1.0;
         }
     } else if (carEvent.phase === 'dodge_anim') {
         const t = Math.min(1, (carEvent.animTimer += dt) / 0.85);
@@ -1530,43 +1329,29 @@ function updateCarEvent(dt) {
         p.y = Math.sin(t * Math.PI) * 1.1 + player.standingHeight;
         carEvent.carZ += 46 * dt;
         if (typeof updateCarPosition === 'function') updateCarPosition(carEvent.laneX, carEvent.carZ);
-        if (t >= 1) {
-            p.y = 0.14 + player.standingHeight;
-            endCarEvent();
-        }
+        if (t >= 1) { p.y = 0.14 + player.standingHeight; endCarEvent(); }
     } else if (carEvent.phase === 'hit_anim') {
         const t = Math.min(1, (carEvent.animTimer += dt) / 1.1);
         p.x = THREE.MathUtils.lerp(carEvent.dodgeStartX, carEvent.dodgeSide * 6.8, t);
-        p.z += 4.5 * dt;
-        carEvent.carZ += 44 * dt;
+        p.z += 4.5 * dt; carEvent.carZ += 44 * dt;
         if (typeof updateCarPosition === 'function') updateCarPosition(carEvent.laneX, carEvent.carZ);
-        if (t >= 1) {
-            p.y = 0.14 + player.standingHeight;
-            endCarEvent();
-        }
+        if (t >= 1) { p.y = 0.14 + player.standingHeight; endCarEvent(); }
     }
 }
 
-// Item Consumption Handlers
 function useMedkit() {
     const held = getHeldItem();
     if (!held || held.type !== 'medkit') return;
     unlockBadge('certified_doctor');
-    if (player.bleeding && !player.kidneyRemoved && player.bleedRemaining < 5.0) {
-        unlockBadge('clutch');
-    }
+    if (player.bleeding && !player.kidneyRemoved && player.bleedRemaining < 5.0) unlockBadge('clutch');
     player.health = Math.min(player.maxHealth, player.health + 20);
     consumeItemAtSlot(selectedSlot, 1);
     player.damageFlash = 0;
     if (!player.kidneyRemoved) {
-        player.bleeding = false;
-        player.bleedCause = null;
-        player.bleedRemaining = 0;
+        player.bleeding = false; player.bleedCause = null; player.bleedRemaining = 0;
         if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
         if (dom.redVignette) dom.redVignette.style.opacity = '0';
-        if (dom.eyelidTop && dom.eyelidBottom) {
-            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
-        }
+        if (dom.eyelidTop && dom.eyelidBottom) dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
     }
 }
 
@@ -1578,15 +1363,11 @@ function useBandaid() {
     consumeItemAtSlot(selectedSlot, 1);
     if (player.bleeding && !player.kidneyRemoved) {
         player.bleedRemaining += 2.0;
-        if (wasUnder5 && player.bleedRemaining >= 5.0) {
-            unlockBadge('clutch');
-        }
+        if (wasUnder5 && player.bleedRemaining >= 5.0) unlockBadge('clutch');
     } else if (!player.bleeding) {
         player.health = Math.min(player.maxHealth, player.health + 5);
     }
-    player.activeBandaidTimer = 60.0;
-    bandaidApplyAnim.active = true;
-    bandaidApplyAnim.timer = 0;
+    player.activeBandaidTimer = 60.0; bandaidApplyAnim.active = true; bandaidApplyAnim.timer = 0;
 }
 
 function useSpite() {
@@ -1628,22 +1409,43 @@ function usePregnancyTest() {
     const held = getHeldItem();
     if (!held || held.type !== 'pregtest' || held.count <= 0) return;
     consumeItemAtSlot(selectedSlot, 1);
-    unlockBadge('false_alarm');
-    showStatusToast('🧪 Pregnancy Test Result: NEGATIVE (1 Line)', '#f472b6');
+    if (playerGender === 'Female' && player.didSus) {
+        unlockBadge('baby_on_board');
+        showStatusToast('🧪 Pregnancy Test Result: POSITIVE (2 Lines)!!', '#ef4444');
+    } else {
+        unlockBadge('false_alarm');
+        showStatusToast('🧪 Pregnancy Test Result: NEGATIVE (1 Line)', '#f472b6');
+    }
+}
+
+function getNearbyHouseDoor() {
+    for (let i = 0; i < _houses.length; i++) {
+        if (Math.hypot(player.position.x - _houses[i].doorPos.x, player.position.z - _houses[i].doorPos.z) < 2.2) return _houses[i];
+    }
+    return null;
+}
+
+function getNearbyVendingMachine() {
+    for (let i = 0; i < _vendingMachines.length; i++) {
+        if (Math.hypot(player.position.x - _vendingMachines[i].pos.x, player.position.z - _vendingMachines[i].pos.z) < 2.2) return _vendingMachines[i];
+    }
+    return null;
+}
+
+function getNearbyBed() {
+    for (let i = 0; i < _beds.length; i++) {
+        if (Math.hypot(player.position.x - _beds[i].pos.x, player.position.z - _beds[i].pos.z) < 2.2) return _beds[i];
+    }
+    return null;
 }
 
 function updateVitalsAndProps(dt) {
-    // Slow-draining Hunger & Thirst bars
-    if (!player.isDead && !rebirthAnim.active) {
+    if (gameStarted && !player.isDead && !rebirthAnim.active && !sleepAnim.active) {
         player.hunger = Math.max(0, player.hunger - 0.12 * dt);
         player.thirst = Math.max(0, player.thirst - 0.18 * dt);
-
         if (player.hunger <= 0 || player.thirst <= 0) {
             player.health = Math.max(0, player.health - 1.2 * dt);
-            if (player.health <= 0) {
-                triggerPlayerDeath('starvation');
-                return;
-            }
+            if (player.health <= 0) { triggerPlayerDeath('starvation'); return; }
         }
     }
 
@@ -1651,26 +1453,29 @@ function updateVitalsAndProps(dt) {
         player.activeBandaidTimer -= dt;
         if (player.activeBandaidTimer <= 0) {
             player.activeBandaidTimer = 0;
-            if (typeof spawnDroppedBandaid === 'function') {
-                spawnDroppedBandaid(player.position.x, player.position.z);
-            }
-            if (!player.bleeding) {
-                player.health = Math.min(player.maxHealth, player.health + 5);
-            }
+            if (typeof spawnDroppedBandaid === 'function') spawnDroppedBandaid(player.position.x, player.position.z);
+            if (!player.bleeding) player.health = Math.min(player.maxHealth, player.health + 5);
         }
     }
 
     let prompt = null;
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
-        if (Math.hypot(player.position.x - _vendingPos.x, player.position.z - _vendingPos.z) < 2.4) {
-            prompt = 'Press [E] to Use Vending Machine';
+    if (gameStarted && !carEvent.active && !rebirthAnim.active && !lightningAnim.active && !sleepAnim.active && !player.isDead && !vendingOpen && !bedModalOpen) {
+        const doorHouse = getNearbyHouseDoor();
+        const nearVM = getNearbyVendingMachine();
+        const nearBed = getNearbyBed();
+        if (doorHouse) {
+            if (!doorHouse.rented) prompt = `Press [E] to Rent ${doorHouse.name} ($5.00/week)`;
+            else prompt = `Press [E] to ${doorHouse.isOpen ? 'Close' : 'Open'} Door (${doorHouse.name})`;
+        } else if (nearVM) {
+            prompt = 'Press [E] to Use Kitchen Vending Machine';
+        } else if (nearBed) {
+            prompt = 'Press [E] to Use Bed';
         } else if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
             prompt = 'Press [E] to End Yourself Early';
         } else if (typeof usedBandaids !== 'undefined') {
             for (let i = 0; i < usedBandaids.length; i++) {
                 if (Math.hypot(player.position.x - usedBandaids[i].position.x, player.position.z - usedBandaids[i].position.z) < 1.9) {
-                    prompt = 'Press [E] to Pick Up Used Bandaid';
-                    break;
+                    prompt = 'Press [E] to Pick Up Used Bandaid'; break;
                 }
             }
         }
@@ -1678,20 +1483,14 @@ function updateVitalsAndProps(dt) {
             const trashCount = getTotalItemCount('trash');
             for (let i = 0; i < _trashCans.length; i++) {
                 if (Math.hypot(player.position.x - _trashCans[i].x, player.position.z - _trashCans[i].z) < 2.1) {
-                    if (trashCount > 0) {
-                        prompt = `Press [E] to Throw Away Used Bandaids (${trashCount}) (+$${(trashCount * 0.25).toFixed(2)})`;
-                    } else if (!player.kidneyRemoved && isHoldingNothing()) {
-                        prompt = 'Press [E] to Throw Away Your Own Kidney (Uncurable)';
-                    }
+                    if (trashCount > 0) prompt = `Press [E] to Throw Away Used Bandaids (${trashCount}) (+$${(trashCount * 0.25).toFixed(2)})`;
+                    else if (!player.kidneyRemoved && isHoldingNothing()) prompt = 'Press [E] to Throw Away Your Own Kidney (Uncurable)';
                     break;
                 }
             }
         }
     }
-    if (dom.interactPrompt) {
-        dom.interactPrompt.textContent = prompt || '';
-        dom.interactPrompt.style.display = prompt ? 'block' : 'none';
-    }
+    if (dom.interactPrompt) { dom.interactPrompt.textContent = prompt || ''; dom.interactPrompt.style.display = prompt ? 'block' : 'none'; }
 
     if (player.damageFlash > 0) player.damageFlash = Math.max(0, player.damageFlash - dt * 1.4);
 
@@ -1714,12 +1513,10 @@ function updateVitalsAndProps(dt) {
             }
         }
         if (player.health <= 0 || player.bleedRemaining <= 0) triggerPlayerDeath(player.bleedCause);
-    } else if (!rebirthAnim.active && !player.isDead) {
+    } else if (!rebirthAnim.active && !sleepAnim.active && !player.isDead) {
         if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
         if (dom.redVignette) dom.redVignette.style.opacity = player.damageFlash.toFixed(3);
-        if (dom.eyelidTop && dom.eyelidBottom) {
-            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
-        }
+        if (dom.eyelidTop && dom.eyelidBottom) dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
     }
 
     if (dom.healthFill) dom.healthFill.style.width = `${(player.health / player.maxHealth) * 100}%`;
@@ -1732,38 +1529,43 @@ function updateVitalsAndProps(dt) {
     if (dom.thirstText) dom.thirstText.textContent = Math.ceil(player.thirst);
 }
 
-// Controls & Movement
-const keys = {};
-const forwardVec = new THREE.Vector3();
-const rightVec = new THREE.Vector3();
-const moveDirVec = new THREE.Vector3();
+const keys = {}, forwardVec = new THREE.Vector3(), rightVec = new THREE.Vector3(), moveDirVec = new THREE.Vector3();
 
 function handleInteract() {
-    if (carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead) return;
-    if (vendingOpen) {
-        closeVendingModal();
+    if (!gameStarted || carEvent.active || rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead) return;
+    if (vendingOpen) { closeVendingModal(); return; }
+    if (bedModalOpen) { closeBedModal(); return; }
+
+    const doorHouse = getNearbyHouseDoor();
+    if (doorHouse) {
+        if (!doorHouse.rented) {
+            if (player.balance < 5.00) { showStatusToast('Need $5.00 to rent this house!', '#ef4444'); return; }
+            const slotIdx = addItemToInventory('key', 1, { houseId: doorHouse.id });
+            if (slotIdx === false) { showStatusToast('Inventory full! Make room for the house key.', '#ef4444'); return; }
+            doorHouse.rented = true;
+            addWalletTransaction(-5.00, `Rented ${doorHouse.name}`);
+            unlockBadge('homeowner');
+            if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(doorHouse, true);
+            selectHotbarSlot(slotIdx);
+            showStatusToast(`Rented ${doorHouse.name} ($5/wk) & got Key!`, '#22c55e');
+        } else {
+            if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(doorHouse, !doorHouse.isOpen);
+        }
         return;
     }
 
-    if (Math.hypot(player.position.x - _vendingPos.x, player.position.z - _vendingPos.z) < 2.4) {
-        openVendingModal();
-        return;
-    }
+    if (getNearbyVendingMachine()) { openVendingModal(); return; }
+    if (getNearbyBed()) { openBedModal(); return; }
 
     if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
-        triggerPlayerDeath('depression');
-        return;
+        triggerPlayerDeath('depression'); return;
     }
 
     if (typeof usedBandaids !== 'undefined') {
         for (let i = usedBandaids.length - 1; i >= 0; i--) {
             if (Math.hypot(player.position.x - usedBandaids[i].position.x, player.position.z - usedBandaids[i].position.z) < 1.9) {
                 const slotIdx = addItemToInventory('trash', 1);
-                if (slotIdx !== false) {
-                    scene.remove(usedBandaids[i]);
-                    usedBandaids.splice(i, 1);
-                    selectHotbarSlot(slotIdx);
-                }
+                if (slotIdx !== false) { scene.remove(usedBandaids[i]); usedBandaids.splice(i, 1); selectHotbarSlot(slotIdx); }
                 return;
             }
         }
@@ -1779,13 +1581,8 @@ function handleInteract() {
                 return;
             }
             if (!player.kidneyRemoved && isHoldingNothing()) {
-                player.kidneyRemoved = true;
-                player.health = Math.max(1, player.health - 30);
-                player.bleeding = true;
-                player.bleedCause = 'kidney';
-                player.bleedTotal = 8.0;
-                player.bleedRemaining = 8.0;
-                player.damageFlash = 1.0;
+                player.kidneyRemoved = true; player.health = Math.max(1, player.health - 30);
+                player.bleeding = true; player.bleedCause = 'kidney'; player.bleedTotal = 8.0; player.bleedRemaining = 8.0; player.damageFlash = 1.0;
                 return;
             }
         }
@@ -1795,37 +1592,30 @@ function handleInteract() {
 }
 
 window.addEventListener('keydown', e => {
-    if (e.code === 'Escape' && vendingOpen) { closeVendingModal(); return; }
+    if (!gameStarted) return;
+    if (e.code === 'Escape') { if (vendingOpen) closeVendingModal(); if (bedModalOpen) closeBedModal(); return; }
     if (carEvent.active) { if (e.code === 'Space' && !e.repeat) mashQTE(); return; }
-    if (rebirthAnim.active || lightningAnim.active || player.isDead) return;
+    if (rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead) return;
     keys[e.code] = true;
-    if (e.code.startsWith('Digit')) {
-        const d = parseInt(e.code.replace('Digit', ''), 10);
-        selectHotbarSlot(d === 0 ? 9 : d - 1);
-    }
-    if (e.code === 'KeyC' && !e.repeat && !vendingOpen) player.isCrouching = !player.isCrouching;
-    if (e.code === 'Space' && !vendingOpen && player.isGrounded && player.stamina >= 12) {
-        player.velocity.y = 7.8;
-        player.isGrounded = false;
-        player.isCrouching = false;
-        player.stamina = Math.max(0, player.stamina - 12);
-        player.staminaRegenDelay = 0.2;
+    if (e.code.startsWith('Digit')) { const d = parseInt(e.code.replace('Digit', ''), 10); selectHotbarSlot(d === 0 ? 9 : d - 1); }
+    if (e.code === 'KeyC' && !e.repeat && !vendingOpen && !bedModalOpen) player.isCrouching = !player.isCrouching;
+    if (e.code === 'Space' && !vendingOpen && !bedModalOpen && player.isGrounded && player.stamina >= 12) {
+        player.velocity.y = 7.8; player.isGrounded = false; player.isCrouching = false;
+        player.stamina = Math.max(0, player.stamina - 12); player.staminaRegenDelay = 0.2;
     }
     if (e.code === 'KeyE' && !e.repeat) handleInteract();
 });
 window.addEventListener('keyup', e => keys[e.code] = false);
 
-let isDragging = false;
-let prevMouse = { x: 0, y: 0 };
+let isDragging = false, prevMouse = { x: 0, y: 0 };
 canvas.addEventListener('mousedown', e => {
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
-        isDragging = true;
-        prevMouse = { x: e.clientX, y: e.clientY };
+    if (gameStarted && !carEvent.active && !rebirthAnim.active && !lightningAnim.active && !sleepAnim.active && !player.isDead && !vendingOpen && !bedModalOpen) {
+        isDragging = true; prevMouse = { x: e.clientX, y: e.clientY };
     }
 });
 window.addEventListener('mouseup', () => isDragging = false);
 window.addEventListener('mousemove', e => {
-    if (!isDragging || carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead || vendingOpen) return;
+    if (!isDragging || !gameStarted || carEvent.active || rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead || vendingOpen || bedModalOpen) return;
     player.yaw -= (e.clientX - prevMouse.x) * 0.004;
     player.pitch = THREE.MathUtils.clamp(player.pitch - (e.clientY - prevMouse.y) * 0.004, -Math.PI / 2.1, Math.PI / 2.1);
     prevMouse = { x: e.clientX, y: e.clientY };
@@ -1835,15 +1625,13 @@ document.querySelectorAll('.t-btn').forEach(btn => {
     const code = btn.getAttribute('data-key');
     btn.addEventListener('touchstart', e => {
         e.preventDefault();
+        if (!gameStarted) return;
         if (carEvent.active) { if (code === 'Space') mashQTE(); return; }
-        if (rebirthAnim.active || lightningAnim.active || player.isDead) return;
+        if (rebirthAnim.active || lightningAnim.active || sleepAnim.active || player.isDead) return;
         keys[code] = true;
-        if (code === 'KeyC' && !vendingOpen) player.isCrouching = !player.isCrouching;
-        if (code === 'Space' && !vendingOpen && player.isGrounded && player.stamina >= 12) {
-            player.velocity.y = 7.8;
-            player.isGrounded = false;
-            player.stamina = Math.max(0, player.stamina - 12);
-            player.staminaRegenDelay = 0.2;
+        if (code === 'KeyC' && !vendingOpen && !bedModalOpen) player.isCrouching = !player.isCrouching;
+        if (code === 'Space' && !vendingOpen && !bedModalOpen && player.isGrounded && player.stamina >= 12) {
+            player.velocity.y = 7.8; player.isGrounded = false; player.stamina = Math.max(0, player.stamina - 12); player.staminaRegenDelay = 0.2;
         }
         if (code === 'KeyE') handleInteract();
     });
@@ -1859,27 +1647,23 @@ window.addEventListener('resize', () => {
 function resolveWorldCollisions() {
     const r = player.radius;
     const feetY = player.position.y - player.currentHeight;
-    let highest = (Math.abs(player.position.x) >= 4.5 && Math.abs(player.position.x) <= 6.9) ? 0.14 : 0;
+    const indoors = typeof isPositionIndoors === 'function' ? isPositionIndoors(player.position.x, player.position.z) : null;
+    let highest = indoors ? 0.165 : ((Math.abs(player.position.x) >= 4.5 && Math.abs(player.position.x) <= 6.9) ? 0.14 : 0);
 
     if (typeof colliders !== 'undefined') {
         for (let i = 0; i < colliders.length; i++) {
             const b = colliders[i];
             const cx = THREE.MathUtils.clamp(player.position.x, b.minX, b.maxX);
             const cz = THREE.MathUtils.clamp(player.position.z, b.minZ, b.maxZ);
-            const dx = player.position.x - cx;
-            const dz = player.position.z - cz;
+            const dx = player.position.x - cx, dz = player.position.z - cz;
             const dSq = dx * dx + dz * dz;
             if (dSq < r * r) {
                 if (feetY >= b.maxY - 0.25 && player.velocity.y <= 0) {
                     highest = Math.max(highest, b.maxY);
                 } else if (feetY < b.maxY - 0.25) {
                     const dist = Math.sqrt(dSq);
-                    if (dist > 0.0001) {
-                        player.position.x += (dx / dist) * (r - dist);
-                        player.position.z += (dz / dist) * (r - dist);
-                    } else {
-                        player.position.z += r;
-                    }
+                    if (dist > 0.0001) { player.position.x += (dx / dist) * (r - dist); player.position.z += (dz / dist) * (r - dist); }
+                    else player.position.z += r;
                 }
             }
         }
@@ -1900,25 +1684,21 @@ function animate() {
     updateCarEvent(dt);
     updateRebirthAnimation(dt);
     updateLightningAnimation(dt);
+    updateSleepAnimation(dt);
     if (typeof updateDirtClods === 'function') updateDirtClods(dt);
 
-    let horizSpeed = 0;
-    let isRunning = false;
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
+    let horizSpeed = 0, isRunning = false;
+    if (gameStarted && !carEvent.active && !rebirthAnim.active && !lightningAnim.active && !sleepAnim.active && !player.isDead && !vendingOpen && !bedModalOpen) {
         if (keys['ArrowLeft']) player.yaw += 2 * dt;
         if (keys['ArrowRight']) player.yaw -= 2 * dt;
         if (keys['ArrowUp']) player.pitch += 2 * dt;
         if (keys['ArrowDown']) player.pitch -= 2 * dt;
         player.pitch = THREE.MathUtils.clamp(player.pitch, -Math.PI / 2.1, Math.PI / 2.1);
-        camera.rotation.y = player.yaw;
-        camera.rotation.x = player.pitch;
+        camera.rotation.y = player.yaw; camera.rotation.x = player.pitch;
 
         const wantsRun = !!(keys['ShiftLeft'] || keys['ShiftRight']) && !player.isCrouching;
-        const sinY = Math.sin(player.yaw);
-        const cosY = Math.cos(player.yaw);
-        forwardVec.set(-sinY, 0, -cosY);
-        rightVec.set(cosY, 0, -sinY);
-        moveDirVec.set(0, 0, 0);
+        const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+        forwardVec.set(-sinY, 0, -cosY); rightVec.set(cosY, 0, -sinY); moveDirVec.set(0, 0, 0);
         if (keys['KeyW']) moveDirVec.add(forwardVec);
         if (keys['KeyS']) moveDirVec.sub(forwardVec);
         if (keys['KeyD']) moveDirVec.add(rightVec);
@@ -1943,20 +1723,12 @@ function animate() {
         player.position.y += player.velocity.y * dt;
 
         const floor = player.groundY + player.currentHeight;
-        if (player.position.y <= floor) {
-            player.position.y = floor;
-            player.velocity.y = 0;
-            player.isGrounded = true;
-        } else {
-            player.isGrounded = false;
-        }
+        if (player.position.y <= floor) { player.position.y = floor; player.velocity.y = 0; player.isGrounded = true; }
+        else player.isGrounded = false;
 
-        if (isRunning) {
-            player.stamina = Math.max(0, player.stamina - 22 * dt);
-            player.staminaRegenDelay = 0.2;
-        } else if (!player.isGrounded) {
-            player.staminaRegenDelay = Math.max(player.staminaRegenDelay, 0.2);
-        } else if (!wantsRun) {
+        if (isRunning) { player.stamina = Math.max(0, player.stamina - 22 * dt); player.staminaRegenDelay = 0.2; }
+        else if (!player.isGrounded) player.staminaRegenDelay = Math.max(player.staminaRegenDelay, 0.2);
+        else if (!wantsRun) {
             if (player.staminaRegenDelay > 0) player.staminaRegenDelay = Math.max(0, player.staminaRegenDelay - dt);
             else player.stamina = Math.min(player.maxStamina, player.stamina + 16 * dt);
         }
@@ -1965,13 +1737,10 @@ function animate() {
     }
 
     updatePlayerRigAnimation(dt, horizSpeed, isRunning, player.isCrouching, player.isGrounded);
-    if (typeof updateClouds === 'function') {
-        updateClouds(dt, currentWeather === 'Thunder' ? 3.2 : (currentWeather === 'Rain' ? 2.0 : 1.0));
-    }
+    if (typeof updateClouds === 'function') updateClouds(dt, currentWeather === 'Thunder' ? 3.2 : (currentWeather === 'Rain' ? 2.0 : 1.0));
     renderer.render(scene, camera);
 }
 
-// Start game immediately once DOM & scripts are ready
 function startGame() {
     initDefaultInventory();
     renderWeatherUI();
@@ -1981,8 +1750,5 @@ function startGame() {
     animate();
 }
 
-if (document.readyState === 'complete') {
-    startGame();
-} else {
-    window.addEventListener('load', startGame);
-}
+if (document.readyState === 'complete') startGame();
+else window.addEventListener('load', startGame);
