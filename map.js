@@ -315,12 +315,12 @@ scene.add(platform, borderLines, outerLand);
     scene.add(vm);
 
     colliders.push({
-        minX: VENDING_POS.x - 0.65,
-        maxX: VENDING_POS.x + 0.65,
-        minZ: VENDING_POS.z - 0.72,
-        maxZ: VENDING_POS.z + 0.72,
-        maxY: 2.35
-    });
+    minX: VENDING_POS.x - 0.72,
+    maxX: VENDING_POS.x + 0.72,
+    minZ: VENDING_POS.z - 0.65,
+    maxZ: VENDING_POS.z + 0.65,
+    maxY: 2.35
+});
 })();
 
 // 3 Sidewalk Trash Cans & Dropped Used Bandaids
