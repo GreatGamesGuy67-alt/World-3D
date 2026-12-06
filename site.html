@@ -4,18 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>3D Survival Sandbox</title>
-<link rel="stylesheet" src="style.css">
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <!-- Main 3D Viewport -->
     <canvas id="game-canvas"></canvas>
 
+    <!-- Screen Vignette & Eyelid Overlays -->
     <div id="red-vignette"></div>
     <div id="eyelid-top" class="eyelid"></div>
     <div id="eyelid-bottom" class="eyelid"></div>
-    <div id="crosshair"></div>
-    <div id="interact-prompt"></div>
 
-    <!-- Badge Unlock Notification Toast -->
+    <!-- Badge Unlock Toast -->
     <div id="badge-toast">
         <span id="badge-toast-icon" style="font-size:24px;">🏆</span>
         <div>
@@ -24,31 +24,83 @@
         </div>
     </div>
 
-    <!-- Top-Left Vitals -->
+    <!-- Top-Left Vitals HUD -->
     <div id="hud-vitals">
         <div class="vital-row">
-            <div class="vital-header"><span>HEALTH</span><span id="health-text">100</span></div>
-            <div class="vital-bar-bg"><div id="health-fill" class="vital-bar-fill"></div></div>
+            <div class="vital-header">
+                <span>HEALTH</span>
+                <span id="health-text">100</span>
+            </div>
+            <div class="vital-bar-bg">
+                <div id="health-fill" class="vital-bar-fill"></div>
+            </div>
         </div>
+
         <div class="vital-row">
-            <div class="vital-header"><span>STAMINA</span><span id="stamina-text">100</span></div>
-            <div class="vital-bar-bg"><div id="stamina-fill" class="vital-bar-fill"></div></div>
+            <div class="vital-header">
+                <span>STAMINA</span>
+                <span id="stamina-text">100</span>
+            </div>
+            <div class="vital-bar-bg">
+                <div id="stamina-fill" class="vital-bar-fill"></div>
+            </div>
         </div>
-        <div id="bleed-warning">🩸 BLEEDING OUT: <span id="bleed-timer">45.0s</span></div>
+
+        <div class="vital-row">
+            <div class="vital-header">
+                <span>HUNGER</span>
+                <span id="hunger-text">100</span>
+            </div>
+            <div class="vital-bar-bg">
+                <div id="hunger-fill" class="vital-bar-fill"></div>
+            </div>
+        </div>
+
+        <div class="vital-row">
+            <div class="vital-header">
+                <span>THIRST</span>
+                <span id="thirst-text">100</span>
+            </div>
+            <div class="vital-bar-bg">
+                <div id="thirst-fill" class="vital-bar-fill"></div>
+            </div>
+        </div>
+
+        <div id="bleed-warning">
+            🩸 BLEEDING OUT: <span id="bleed-timer">45.0s</span>
+        </div>
     </div>
 
-    <!-- Car Dodge QTE -->
+    <!-- Center Crosshair & Interaction Prompt -->
+    <div id="crosshair"></div>
+    <div id="interact-prompt"></div>
+
+    <!-- Vending Machine Modal -->
+    <div id="vending-modal">
+        <div class="vending-card">
+            <div class="vending-header">
+                <span>🥤 Vending Machine</span>
+                <span id="vending-balance">$20.00</span>
+                <button id="vending-close-btn" type="button" onclick="closeVendingModal()">✕</button>
+            </div>
+            <div id="vending-items-grid"></div>
+        </div>
+    </div>
+
+    <!-- Crosswalk Car QTE Overlay -->
     <div id="qte-overlay">
-        <div class="qte-title">⚠️ INCOMING CAR! MASH SPACE!</div>
-        <div class="qte-bar"><div id="qte-progress-fill"></div></div>
-        <button id="qte-mash-btn">DODGE! [SPACE]</button>
+        <div class="qte-title">⚠ INCOMING CAR! MASH SPACE!</div>
+        <div class="qte-bar">
+            <div id="qte-progress-fill"></div>
+        </div>
+        <button id="qte-mash-btn" type="button">DODGE! [SPACE]</button>
     </div>
 
     <!-- Death Screen -->
     <div id="death-screen">
         <h1>YOU DIED</h1>
-        <p style="color:#94a3b8;font-size:14px;">Your body was buried in the southeast corner.</p>
-        <button id="rebirth-btn" onclick="rebirthPlayer()">Rebirth from Grave</button>
+        <p style="color:#cbd5e1;font-size:15px;">Your body was buried in the southeast corner.</p>
+        <button id="rebirth-btn" type="button" onclick="rebirthPlayer()">Rebirth from Grave</button>
     </div>
 
     <!-- Smartphone Modal -->
@@ -58,6 +110,7 @@
             <div class="phone-notch"></div>
             <span>5G 🔋</span>
         </div>
+
         <div class="phone-screen">
             <!-- Home Screen -->
             <div id="phone-home">
@@ -78,7 +131,7 @@
             <!-- Clock App -->
             <div id="app-clock" class="app-view">
                 <div class="app-header">
-                    <button class="app-back-btn" onclick="goHome()">‹ Home</button>
+                    <button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button>
                     <span style="font-weight:700;font-size:13px;">Clock</span>
                     <span style="width:44px;"></span>
                 </div>
@@ -91,14 +144,14 @@
             <!-- Weather App -->
             <div id="app-weather" class="app-view">
                 <div class="app-header">
-                    <button class="app-back-btn" onclick="goHome()">‹ Home</button>
+                    <button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button>
                     <span style="font-weight:700;font-size:13px;">Weather</span>
                     <span style="width:44px;"></span>
                 </div>
                 <div class="weather-hero">
                     <div>
                         <div id="weather-temp" style="font-size:26px;font-weight:800;">74°F</div>
-                        <div id="weather-desc" style="font-size:12px;color:#cbd5e1;">Clear Sky</div>
+                        <div id="weather-desc" style="font-size:12px;color:#94a3b8;">Clear Sky</div>
                     </div>
                     <div id="weather-icon" style="font-size:34px;">☀️</div>
                 </div>
@@ -113,23 +166,24 @@
             <!-- Badges App -->
             <div id="app-badges" class="app-view">
                 <div class="app-header">
-                    <button class="app-back-btn" onclick="goHome()">‹ Home</button>
+                    <button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button>
                     <span style="font-weight:700;font-size:13px;">Badges</span>
                     <span style="width:44px;"></span>
                 </div>
                 <div class="badges-summary">
                     <span>Unlocked</span>
-                    <span id="badges-count-text">0 / 6</span>
+                    <span id="badges-count-text">0 / 9</span>
                 </div>
                 <div id="badges-list"></div>
             </div>
         </div>
+
         <div class="phone-home-bar" onclick="goHome()">
             <div class="phone-home-pill"></div>
         </div>
     </div>
 
-    <!-- Bottom Hotbar (10 Slots: Keys 1-9 & 0) -->
+    <!-- Bottom 10-Slot Hotbar -->
     <div id="hotbar">
         <div class="hotbar-slot active"><span class="slot-key">1</span></div>
         <div class="hotbar-slot"><span class="slot-key">2</span></div>
@@ -146,18 +200,23 @@
     <!-- Mobile Touch Controls -->
     <div id="touch-controls">
         <div class="touch-pad">
-            <div></div><button class="t-btn" data-key="KeyW">W</button><div></div>
-            <button class="t-btn" data-key="KeyA">A</button><button class="t-btn" data-key="KeyS">S</button><button class="t-btn" data-key="KeyD">D</button>
+            <div></div>
+            <button class="t-btn" type="button" data-key="KeyW">W</button>
+            <div></div>
+            <button class="t-btn" type="button" data-key="KeyA">A</button>
+            <button class="t-btn" type="button" data-key="KeyS">S</button>
+            <button class="t-btn" type="button" data-key="KeyD">D</button>
         </div>
         <div class="touch-actions">
-            <button class="t-btn" data-key="KeyE">USE [E]</button>
-            <button class="t-btn" data-key="Space">JUMP</button>
-            <button class="t-btn" data-key="KeyC">CROUCH</button>
+            <button class="t-btn" type="button" data-key="KeyE">USE [E]</button>
+            <button class="t-btn" type="button" data-key="Space">JUMP</button>
+            <button class="t-btn" type="button" data-key="KeyC">CROUCH</button>
         </div>
     </div>
 
+    <!-- Three.js + World Map + Player & Gameplay Scripts -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="script.js"></script>
     <script src="map.js"></script>
+    <script src="script.js"></script>
 </body>
 </html>
