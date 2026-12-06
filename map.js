@@ -228,12 +228,16 @@ function removeCollider(c) {
 }
 
 (function buildWorldBase() {
-    const grass = new THREE.Mesh(new THREE.PlaneGeometry(HALF_BORDER * 2.4, HALF_BORDER * 2.4), new THREE.MeshStandardMaterial({ color: 0x3f7d32, roughness: 0.9 }));
+    const OUTER_EXTENT = 420;
+
+    // Expansive outer terrain that fades naturally into the fog
+    const grass = new THREE.Mesh(new THREE.PlaneGeometry(OUTER_EXTENT * 2, OUTER_EXTENT * 2), new THREE.MeshStandardMaterial({ color: 0x3f7d32, roughness: 0.9 }));
     grass.rotation.x = -Math.PI / 2;
     grass.receiveShadow = true;
     scene.add(grass);
 
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(9.0, HALF_BORDER * 2.2), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }));
+    // Road & sidewalks stretching past the invisible border into the distance
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(9.0, OUTER_EXTENT * 2), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 }));
     road.rotation.x = -Math.PI / 2;
     road.position.y = 0.015;
     road.receiveShadow = true;
@@ -241,14 +245,14 @@ function removeCollider(c) {
 
     const swMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
     [-5.7, 5.7].forEach(sx => {
-        const sw = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, HALF_BORDER * 2.2), swMat);
+        const sw = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, OUTER_EXTENT * 2), swMat);
         sw.position.set(sx, 0.07, 0);
         sw.receiveShadow = true;
         scene.add(sw);
     });
 
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    for (let z = -HALF_BORDER + 2; z <= HALF_BORDER - 2; z += 4.5) {
+    for (let z = -220; z <= 220; z += 4.5) {
         const line = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 2.2), stripeMat);
         line.rotation.x = -Math.PI / 2;
         line.position.set(0, 0.025, z);
@@ -265,20 +269,79 @@ function removeCollider(c) {
         }
     });
 
-    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
+    // Invisible border at HALF_BORDER (clamped in script.js + invisible physics colliders)
     const b = HALF_BORDER;
-    const walls = [
-        [0, 1.4, -b, b * 2, 2.8, 0.5], [0, 1.4, b, b * 2, 2.8, 0.5],
-        [-b, 1.4, 0, 0.5, 2.8, b * 2], [b, 1.4, 0, 0.5, 2.8, b * 2]
+    const invisibleWalls = [
+        [0, 2.5, -b, b * 2, 5.0, 0.5], [0, 2.5, b, b * 2, 5.0, 0.5],
+        [-b, 2.5, 0, 0.5, 5.0, b * 2], [b, 2.5, 0, 0.5, 5.0, b * 2]
     ];
-    walls.forEach(([x, y, z, w, h, d]) => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), fenceMat);
-        m.position.set(x, y, z);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        scene.add(m);
-        addBoxCollider(x - w / 2, x + w / 2, y - h / 2, y + h / 2, z - d / 2, z + d / 2, 'fence');
+    invisibleWalls.forEach(([x, y, z, w, h, d]) => {
+        addBoxCollider(x - w / 2, x + w / 2, y - h / 2, y + h / 2, z - d / 2, z + d / 2, 'invisible_border');
     });
+
+    // Surrounding pine/deciduous trees beyond the invisible border
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a2e19, roughness: 0.9 });
+    const leafDarkMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 });
+    const leafLightMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
+
+    for (let i = 0; i < 260; i++) {
+        const tx = (Math.random() - 0.5) * 340;
+        const tz = (Math.random() - 0.5) * 340;
+        // Keep playable area and the road/sidewalk corridor clear
+        if (Math.abs(tx) < HALF_BORDER + 4 && Math.abs(tz) < HALF_BORDER + 4) continue;
+        if (Math.abs(tx) < 10.5) continue;
+
+        const scale = 0.85 + Math.random() * 0.85;
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * scale, 0.36 * scale, 2.8 * scale, 7), trunkMat);
+        trunk.position.y = 1.4 * scale;
+        tree.add(trunk);
+
+        const foliageMat = Math.random() > 0.45 ? leafDarkMat : leafLightMat;
+        for (let tier = 0; tier < 3; tier++) {
+            const cone = new THREE.Mesh(
+                new THREE.ConeGeometry((2.1 - tier * 0.45) * scale, 2.8 * scale, 7),
+                foliageMat
+            );
+            cone.position.y = (3.3 + tier * 1.45) * scale;
+            tree.add(cone);
+        }
+
+        tree.position.set(tx, 0, tz);
+        tree.rotation.y = Math.random() * Math.PI * 2;
+        scene.add(tree);
+    }
+
+    // Distant mountain range ringing the horizon before fog fade-out
+    const mountainMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.92, flatShading: true });
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85, flatShading: true });
+    const mtnCount = 46;
+
+    for (let i = 0; i < mtnCount; i++) {
+        const ang = (i / mtnCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.08;
+        const dist = 165 + Math.random() * 75;
+        const mx = Math.cos(ang) * dist;
+        const mz = Math.sin(ang) * dist;
+        const radius = 26 + Math.random() * 22;
+        const height = 34 + Math.random() * 38;
+
+        const mtnGroup = new THREE.Group();
+        const peak = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 7), mountainMat);
+        peak.position.y = height / 2 - 0.5;
+        mtnGroup.add(peak);
+
+        if (height > 46) {
+            const capH = height * 0.3;
+            const capR = radius * 0.3;
+            const snowCap = new THREE.Mesh(new THREE.ConeGeometry(capR, capH, 7), snowMat);
+            snowCap.position.y = height - capH / 2 - 0.45;
+            mtnGroup.add(snowCap);
+        }
+
+        mtnGroup.position.set(mx, 0, mz);
+        mtnGroup.rotation.y = Math.random() * Math.PI * 2;
+        scene.add(mtnGroup);
+    }
 })();
 
 const HOUSES = [];
@@ -361,7 +424,7 @@ function isPositionIndoors(x, z) {
         makeWall(cx, H / 2, cz - D / 2 + T / 2, W, H, T);
         makeWall(cx, H / 2, cz + D / 2 - T / 2, W, H, T);
 
-        // Front wall with doorway gap (header has addCol = false so player can walk under it when door opens)
+        // Front wall with doorway gap
         const frontX = cx - s * (W / 2 - T / 2);
         const doorW = 1.6, doorH = 2.3;
         const sideSeg = (D - doorW) / 2;
@@ -484,7 +547,6 @@ function isPositionIndoors(x, z) {
         }
     }
 
-    // West side line (poles 0-1-2-3) & East side line (poles 4-5-6-7) + cross-street span
     connectPoles(0, 1); connectPoles(1, 2); connectPoles(2, 3);
     connectPoles(4, 5); connectPoles(5, 6); connectPoles(6, 7);
     connectPoles(1, 5, 0.85);
@@ -549,7 +611,6 @@ function isPositionIndoors(x, z) {
         }
     }
 
-    // Antenna arrays & top mast
     [totalH - 2.6, totalH - 0.4].forEach((py, idx) => {
         const ringRad = idx === 0 ? 0.95 : 0.72;
         const ring = new THREE.Mesh(new THREE.CylinderGeometry(ringRad, ringRad, 0.14, 12, 1, true), whiteMat);
