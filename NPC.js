@@ -1,5 +1,5 @@
 // ============================================================================
-// NPC.js — Procedural Boy & Girl NPCs, Life-Cycle Objectives, Cop & Medic,
+// NPC.js — Procedural Boy & Girl NPCs, Hidden Life-Cycle Objectives, Cop & Medic,
 //          Overnight Family Growth, Car Hazard (1%) & A* Grid Pathfinding
 // ============================================================================
 
@@ -14,7 +14,7 @@ const NPC_APPEARANCE_POOLS = {
     pantsColors: [0x1e293b, 0x334155, 0x1e3a8a, 0x3f6212, 0x44403c, 0x312e81]
 };
 
-// Autonomous life-cycle schedules & player quest objectives
+// Autonomous life-cycle schedules & player quest objectives (hidden from UI)
 const NPC_ACTION_OBJECTIVES = {
     walk: { label: 'Walking around town', speed: 2.1 },
     run: { label: 'Jogging / Running', speed: 4.3 },
@@ -57,20 +57,20 @@ function pickRandom(arr) {
 }
 
 // ============================================================================
-// Floating Name & Current Action Sprite Above NPC Head
+// Floating Nameplate Above NPC Head (Name & Role Only — Objectives Hidden)
 // ============================================================================
-function createNpcNameplate(name, roleTag, actionLabel, isBaby = false) {
+function createNpcNameplate(name, roleTag, isBaby = false) {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
-    canvas.height = 128;
+    canvas.height = 96;
     const ctx = canvas.getContext('2d');
 
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.beginPath();
     if (ctx.roundRect) {
-        ctx.roundRect(16, 16, 480, 96, 22);
+        ctx.roundRect(24, 14, 464, 68, 20);
     } else {
-        ctx.rect(16, 16, 480, 96);
+        ctx.rect(24, 14, 464, 68);
     }
     ctx.fill();
 
@@ -85,19 +85,15 @@ function createNpcNameplate(name, roleTag, actionLabel, isBaby = false) {
     ctx.stroke();
 
     ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 32px system-ui, sans-serif';
+    ctx.font = 'bold 34px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`${name} (${roleTag})`, 256, 56);
-
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = '23px system-ui, sans-serif';
-    ctx.fillText(actionLabel, 256, 94);
+    ctx.fillText(`${name} (${roleTag})`, 256, 59);
 
     const tex = new THREE.CanvasTexture(canvas);
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
     const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(isBaby ? 1.75 : 2.25, isBaby ? 0.44 : 0.56, 1);
-    sprite.position.set(0, isBaby ? 1.55 : 2.18, 0);
+    sprite.scale.set(isBaby ? 1.65 : 2.1, isBaby ? 0.34 : 0.42, 1);
+    sprite.position.set(0, isBaby ? 1.52 : 2.12, 0);
     return sprite;
 }
 
@@ -108,8 +104,7 @@ function updateNpcNameplate(npc) {
     npc.nameplate.material.dispose();
 
     const roleTag = npc.role === 'cop' ? 'Cop' : npc.role === 'medic' ? 'Medic' : (npc.isBaby ? 'Baby' : (npc.gender === 'female' ? 'Girl' : 'Boy'));
-    const actionText = npc.isDowned ? 'Injured! Waiting for Medic' : (NPC_ACTION_OBJECTIVES[npc.currentAction]?.label || npc.objectiveLabel);
-    npc.nameplate = createNpcNameplate(npc.name, roleTag, actionText, npc.isBaby);
+    npc.nameplate = createNpcNameplate(npc.name, roleTag, npc.isBaby);
     npc.group.add(npc.nameplate);
 }
 
@@ -389,20 +384,18 @@ const SIDEWALK_WAYPOINTS = [
 ];
 
 const WORK_LOCATIONS = [
-    new THREE.Vector3(-25.0, 0.14, -13.0), // Cell tower technician post
-    new THREE.Vector3(25.2, 0.14, 33.0),   // Graveyard groundskeeper gate
-    new THREE.Vector3(-7.5, 0.14, -15.2),  // Street sanitation / maintenance
-    new THREE.Vector3(7.5, 0.14, 15.2)     // East block patrol / utility check
+    new THREE.Vector3(-25.0, 0.14, -13.0),
+    new THREE.Vector3(25.2, 0.14, 33.0),
+    new THREE.Vector3(-7.5, 0.14, -15.2),
+    new THREE.Vector3(7.5, 0.14, 15.2)
 ];
 
-let lastCheckedHour = -1;
 let overnightBabySpawnedNight = -1;
 
 function setNpcAction(npc, actionKey) {
     if (npc.currentAction === actionKey) return;
     npc.currentAction = actionKey;
     npc.speed = NPC_ACTION_OBJECTIVES[actionKey]?.speed || 2.2;
-    updateNpcNameplate(npc);
 }
 
 function getHouseInteriorBedSpot(house) {
@@ -422,8 +415,7 @@ function assignNextLifeActivity(npc) {
     const isNight = hour >= 21.5 || hour < 6.0;
     const isWorkHours = hour >= 8.5 && hour < 17.0;
 
-    // Special Cop & Medic routines
-    if (npc.role === 'cop') {
+    if (npc.role === 'cop' || npc.role === 'medic') {
         const downedNpc = NPCS.find(n => n.isDowned);
         if (downedNpc) {
             setNpcAction(npc, 'respond');
@@ -435,22 +427,9 @@ function assignNextLifeActivity(npc) {
         return;
     }
 
-    if (npc.role === 'medic') {
-        const downedNpc = NPCS.find(n => n.isDowned);
-        if (downedNpc) {
-            setNpcAction(npc, 'respond');
-            npc.path = computeAStarPath(npc.group.position, downedNpc.group.position);
-            return;
-        }
-        setNpcAction(npc, 'patrol');
-        npc.path = computeAStarPath(npc.group.position, pickRandom(SIDEWALK_WAYPOINTS));
-        return;
-    }
-
-    // Regular Citizens & Babies
     if (isNight && npc.assignedHouse) {
         setNpcAction(npc, 'sleep');
-        if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(npc.assignedHouse, false); // Locks door at night
+        if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(npc.assignedHouse, false);
         const bedSpot = getHouseInteriorBedSpot(npc.assignedHouse);
         npc.path = [bedSpot];
         return;
@@ -462,7 +441,6 @@ function assignNextLifeActivity(npc) {
         return;
     }
 
-    // Evening invite over mechanic: an adult NPC with a house invites another NPC inside & locks door
     if (!npc.isBaby && npc.assignedHouse && hour >= 18.0 && hour < 22.0 && !npc.invitedPartner && Math.random() < 0.4) {
         const candidate = NPCS.find(other =>
             other.id !== npc.id &&
@@ -485,7 +463,6 @@ function assignNextLifeActivity(npc) {
         }
     }
 
-    // Alternate between walking and jogging/running
     const nextMove = Math.random() < 0.35 ? 'run' : 'walk';
     setNpcAction(npc, nextMove);
     npc.path = computeAStarPath(npc.group.position, pickRandom(SIDEWALK_WAYPOINTS));
@@ -512,7 +489,7 @@ function spawnBabyNpcAtHouse(house, parentA, parentB) {
     const spawnPos = getHouseLivingSpot(house);
     rig.group.position.copy(spawnPos);
 
-    const nameplate = createNpcNameplate(babyName, 'Baby', 'Playing at home', true);
+    const nameplate = createNpcNameplate(babyName, 'Baby', true);
     rig.group.add(nameplate);
 
     if (typeof scene !== 'undefined') scene.add(rig.group);
@@ -550,16 +527,12 @@ function spawnBabyNpcAtHouse(house, parentA, parentB) {
     };
 
     NPCS.push(babyNpc);
-    if (typeof showToast === 'function') {
-        showToast(`👶 Baby ${babyName} was born overnight in ${house.name}!`);
-    }
 }
 
 function checkOvernightEvents() {
     const hour = typeof timeOfDay !== 'undefined' ? timeOfDay : 8.5;
     const day = typeof dayCount !== 'undefined' ? dayCount : 1;
 
-    // Trigger around 2:00 AM - 4:00 AM once per night
     if (hour >= 2.0 && hour <= 4.5 && overnightBabySpawnedNight !== day) {
         overnightBabySpawnedNight = day;
 
@@ -575,7 +548,6 @@ function checkOvernightEvents() {
                 n.group.position.z >= b.minZ && n.group.position.z <= b.maxZ
             );
 
-            // Lock door overnight & create baby NPC when 2 NPCs stay inside a locked house
             if (occupants.length >= 2) {
                 if (typeof setHouseDoorOpen === 'function') setHouseDoorOpen(house, false);
                 spawnBabyNpcAtHouse(house, occupants[0], occupants[1]);
@@ -641,7 +613,6 @@ function initNpcs() {
         const spawnPos = spawnCandidates[i].clone();
         rig.group.position.copy(spawnPos);
 
-        // Give 2 starting NPCs a pre-rented home so invite/sleep/baby cycles happen naturally
         let homeHouse = null;
         if (i < 2 && houses[i]) {
             houses[i].rented = true;
@@ -650,11 +621,7 @@ function initNpcs() {
         }
 
         const initialAction = i % 2 === 0 ? 'walk' : 'run';
-        const nameplate = createNpcNameplate(
-            name,
-            gender === 'female' ? 'Girl' : 'Boy',
-            NPC_ACTION_OBJECTIVES[initialAction].label
-        );
+        const nameplate = createNpcNameplate(name, gender === 'female' ? 'Girl' : 'Boy', false);
         rig.group.add(nameplate);
 
         if (typeof scene !== 'undefined') scene.add(rig.group);
@@ -705,7 +672,7 @@ function initNpcs() {
         role: 'cop'
     });
     copRig.group.position.set(-5.7, 0.14, -4.0);
-    const copPlate = createNpcNameplate('Officer Miller', 'Cop', NPC_ACTION_OBJECTIVES.patrol.label);
+    const copPlate = createNpcNameplate('Officer Miller', 'Cop', false);
     copRig.group.add(copPlate);
     if (typeof scene !== 'undefined') scene.add(copRig.group);
 
@@ -752,7 +719,7 @@ function initNpcs() {
         role: 'medic'
     });
     medicRig.group.position.set(5.7, 0.14, 6.0);
-    const medicPlate = createNpcNameplate('Paramedic Maya', 'Medic', NPC_ACTION_OBJECTIVES.patrol.label);
+    const medicPlate = createNpcNameplate('Paramedic Maya', 'Medic', false);
     medicRig.group.add(medicPlate);
     if (typeof scene !== 'undefined') scene.add(medicRig.group);
 
@@ -798,7 +765,6 @@ let lastCarPassId = null;
 function updateNpcs(dt, playerPos) {
     checkOvernightEvents();
 
-    // 1% chance per passing car for a nearby street-crossing NPC to get hit
     const isCarActive = typeof carActive !== 'undefined' && carActive;
     const currentCarZ = typeof carZ !== 'undefined' ? carZ : -999;
     const currentCarX = typeof carX !== 'undefined' ? carX : -2.2;
@@ -814,10 +780,6 @@ function updateNpcs(dt, playerPos) {
                 victim.isDowned = true;
                 victim.downedTimer = 25;
                 victim.path = [];
-                updateNpcNameplate(victim);
-                if (typeof showToast === 'function') {
-                    showToast(`🚨 ${victim.name} was hit by a car! Cop & Medic responding!`);
-                }
             }
         }
     }
@@ -826,7 +788,6 @@ function updateNpcs(dt, playerPos) {
         const npc = NPCS[i];
         const pos = npc.group.position;
 
-        // Handle Downed / Hit-by-Car State
         if (npc.isDowned) {
             npc.group.rotation.z = Math.PI / 2;
             pos.y = 0.28;
@@ -842,7 +803,6 @@ function updateNpcs(dt, playerPos) {
             npc.group.rotation.z = 0;
         }
 
-        // If NPC is sleeping inside their house at night, keep them lying on the bed
         if (npc.currentAction === 'sleep' && npc.assignedHouse) {
             const b = npc.assignedHouse.bounds;
             const inside = pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
@@ -859,7 +819,6 @@ function updateNpcs(dt, playerPos) {
             npc.group.rotation.x = 0;
         }
 
-        // Medic & Cop emergency response arrival check
         if ((npc.role === 'medic' || npc.role === 'cop') && npc.currentAction === 'respond') {
             const targetDowned = NPCS.find(n => n.isDowned);
             if (!targetDowned) {
@@ -870,16 +829,12 @@ function updateNpcs(dt, playerPos) {
                     targetDowned.group.rotation.z = 0;
                     targetDowned.group.position.y = 0.14;
                     assignNextLifeActivity(targetDowned);
-                    if (typeof showToast === 'function') {
-                        showToast(`🚑 Paramedic Maya revived ${targetDowned.name}!`);
-                    }
                 }
                 assignNextLifeActivity(npc);
                 continue;
             }
         }
 
-        // Lock door once host & invited guest are both inside the house
         if (npc.currentAction === 'invite' && npc.assignedHouse && npc.invitedPartner) {
             const b = npc.assignedHouse.bounds;
             const hostIn = pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ;
@@ -890,7 +845,6 @@ function updateNpcs(dt, playerPos) {
             }
         }
 
-        // Pause movement and face player during chat
         const distToPlayer = playerPos ? pos.distanceTo(playerPos) : 99;
         if (npc.isTalking || distToPlayer < 1.35) {
             if (playerPos) {
@@ -903,7 +857,6 @@ function updateNpcs(dt, playerPos) {
             continue;
         }
 
-        // Waypoint completion & next schedule selection
         if (!npc.path || npc.path.length === 0) {
             npc.waitTimer -= dt;
             npc.rig.leftLeg.rotation.x *= 0.82;
@@ -934,7 +887,6 @@ function updateNpcs(dt, playerPos) {
         while (diff < -Math.PI) diff += Math.PI * 2;
         npc.group.rotation.y += diff * Math.min(1, dt * 8.5);
 
-        // Soft separation from other NPCs
         let sepX = 0, sepZ = 0;
         for (let j = 0; j < NPCS.length; j++) {
             if (i === j) continue;
@@ -951,7 +903,6 @@ function updateNpcs(dt, playerPos) {
         pos.x += ((dx / dist) * npc.speed + sepX) * dt;
         pos.z += ((dz / dist) * npc.speed + sepZ) * dt;
 
-        // Walk vs. Run limb animation speed & stride
         const isRunning = npc.currentAction === 'run' || npc.currentAction === 'respond';
         npc.walkCycle += dt * (isRunning ? 13.5 : 7.5);
         const swingAmp = isRunning ? 0.78 : 0.5;
