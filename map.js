@@ -108,33 +108,83 @@ function updateRainParticles(dt, px, pz) {
 }
 
 let activeBolt = null, boltTimer = 0;
-function spawnLightningBoltVisual(bx, bz, direct) {
-    if (activeBolt) scene.remove(activeBolt);
-    const pts = [];
-    let cx = bx, cz = bz;
-    const steps = 10;
-    for (let i = 0; i <= steps; i++) {
-        const y = 42 * (1 - i / steps);
-        pts.push(new THREE.Vector3(cx, y, cz));
-        if (i < steps - 1) {
-            cx += (Math.random() - 0.5) * (direct ? 1.4 : 2.6);
-            cz += (Math.random() - 0.5) * (direct ? 1.4 : 2.6);
-        } else {
-            cx = bx; cz = bz;
+function clearActiveBolt() {
+    if (!activeBolt) return;
+    activeBolt.traverse(child => {
+        if (child.isMesh) {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) child.material.dispose();
         }
-    }
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 1 });
-    activeBolt = new THREE.Line(geo, mat);
-    scene.add(activeBolt);
-    boltTimer = 0.25;
+    });
+    scene.remove(activeBolt);
+    activeBolt = null;
 }
 
-function updateLightningVisualIntensity(intensity) {
-    if (activeBolt) {
-        if (intensity <= 0.02) { scene.remove(activeBolt); activeBolt = null; }
-        else activeBolt.material.opacity = Math.min(1, intensity);
+function spawnLightningBoltVisual(bx, bz, direct) {
+    clearActiveBolt();
+    const pts = [];
+    let cx = bx, cz = bz;
+    const steps = 11;
+    for (let i = 0; i <= steps; i++) {
+        const y = 44 * (1 - i / steps);
+        pts.push(new THREE.Vector3(cx, y, cz));
+        if (i < steps - 1) {
+            cx += (Math.random() - 0.5) * (direct ? 1.5 : 2.8);
+            cz += (Math.random() - 0.5) * (direct ? 1.5 : 2.8);
+        } else {
+            cx = bx;
+            cz = bz;
+        }
     }
+
+    const boltGroup = new THREE.Group();
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, fog: false });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55, fog: false });
+    const coreRadius = direct ? 0.14 : 0.18;
+    const glowRadius = direct ? 0.34 : 0.42;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const segVec = new THREE.Vector3().subVectors(p2, p1);
+        const len = segVec.length();
+        const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+        const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), segVec.clone().normalize());
+
+        const coreSeg = new THREE.Mesh(new THREE.CylinderGeometry(coreRadius * 0.85, coreRadius, len, 6), coreMat);
+        coreSeg.position.copy(mid);
+        coreSeg.quaternion.copy(quat);
+
+        const glowSeg = new THREE.Mesh(new THREE.CylinderGeometry(glowRadius * 0.85, glowRadius, len, 6), glowMat);
+        glowSeg.position.copy(mid);
+        glowSeg.quaternion.copy(quat);
+
+        boltGroup.add(coreSeg, glowSeg);
+    }
+
+    const boltLight = new THREE.PointLight(0xe0f2fe, direct ? 8 : 5, 45);
+    boltLight.position.set(bx, 3.0, bz);
+    boltGroup.add(boltLight);
+
+    boltGroup.userData = { coreMat, glowMat, boltLight, maxLight: direct ? 8 : 5 };
+    activeBolt = boltGroup;
+    scene.add(activeBolt);
+    boltTimer = 0.28;
+}
+
+function updateLightningVisualIntensity(intensity, dt = 0.016) {
+    if (!activeBolt) return;
+    boltTimer -= dt;
+    const lifeAlpha = Math.max(0, boltTimer / 0.28);
+    const alpha = Math.min(1, Math.max(intensity, lifeAlpha));
+    if (boltTimer <= 0 && intensity <= 0.02) {
+        clearActiveBolt();
+        return;
+    }
+    const { coreMat, glowMat, boltLight, maxLight } = activeBolt.userData;
+    coreMat.opacity = alpha;
+    glowMat.opacity = alpha * 0.55;
+    boltLight.intensity = maxLight * alpha;
 }
 
 let towerBeaconMat = null;
@@ -227,6 +277,7 @@ function removeCollider(c) {
         m.castShadow = true;
         m.receiveShadow = true;
         scene.add(m);
+        addBoxCollider(x - w / 2, x + w / 2, y - h / 2, y + h / 2, z - d / 2, z + d / 2, 'fence');
     });
 })();
 
