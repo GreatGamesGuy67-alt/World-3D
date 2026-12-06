@@ -1,5 +1,7 @@
 # Use the Crosswalk.
 
+## 16+
+
 A 3D survival comedy game. You are dropped into a peaceful field beside a two-lane road with two crosswalks. Follow traffic laws and you are completely safe—jaywalk, and things escalate quickly.
 
 > **Disclaimer:** This game is pure slapstick comedy. Do not jaywalk, mash spacebars in front of real sedans, or attempt self-surgery in real life. Always use a real crosswalk.
@@ -53,3 +55,12 @@ A 3D survival comedy game. You are dropped into a peaceful field beside a two-la
 ## Coming Soon
 
 * **NickDonalds:** A fast-food restaurant across the road with seating, a counter clerk, a vending machine, and consumable items (**Spite**, **Big Nac**, **Water**, **Joyful Meal**, and **Doortoes**) you can buy with your Wallet balance.
+
+---
+
+## Age Rating: 16+
+
+This game is rated **16+** for dark slapstick humor and mature themes, including:
+* **Self-Harm & Dark Themes:** Options to discard your own internal organ (`Throw Away Your Own Kidney`) or end a bleed-out timer early at your grave (`Accept Fate` / `depression` badge).
+* **Cartoon Injury & Death:** Vehicle collisions, critical injury bleed-out timers, lightning strikes, and grave-digging rebirths.
+* **Crude Humor:** Handling dirty, health-draining used bandages (`Trash`).
