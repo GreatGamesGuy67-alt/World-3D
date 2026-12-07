@@ -1,9 +1,12 @@
 const _vendingPos = typeof VENDING_POS !== 'undefined' ? VENDING_POS : new THREE.Vector3(-6.4, 0.14, -6.5);
 const _gravePos = typeof GRAVE_POS !== 'undefined' ? GRAVE_POS : new THREE.Vector3(35.5, 0, 35.5);
+const _cellTowerPos = typeof CELL_TOWER_POS !== 'undefined' ? CELL_TOWER_POS : new THREE.Vector3(34.0, 0, -28.0);
 const _trashCans = typeof TRASH_CANS !== 'undefined' ? TRASH_CANS : [];
 const _halfBorder = typeof HALF_BORDER !== 'undefined' ? HALF_BORDER : 40;
 const _crosswalkZ = typeof CROSSWALK_Z !== 'undefined' ? CROSSWALK_Z : [-18, 18];
 const _crosswalkHalfDepth = typeof CROSSWALK_HALF_DEPTH !== 'undefined' ? CROSSWALK_HALF_DEPTH : 2.2;
+const TRANSFORMER_POS = new THREE.Vector3(7.61, 5.85, -22.0);
+const TOWER_ROD_RADIUS = 14.0;
 
 const rig = {
     root: new THREE.Group(), pelvis: new THREE.Group(), midTorso: new THREE.Group(),
@@ -179,6 +182,358 @@ function setLayerRec(o, l) {
     setLayerRec(rig.headGroup, 1);
     rig.headGroup.visible = false;
 })();
+
+const maintSystem = {
+    state: 'idle',
+    dispatchTimer: 0,
+    phaseTimer: 0,
+    truckZ: -48,
+    parkZ: -20.2,
+    truckX: 2.35,
+    waved: false,
+    offeredMoney: false,
+    tipCollected: false,
+    honkCooldown: 0,
+    beaconPhase: 0,
+    truckGroup: new THREE.Group(),
+    beaconMesh: null,
+    workerGroup: new THREE.Group(),
+    workerHead: null,
+    workerLArm: new THREE.Group(),
+    workerRArm: new THREE.Group(),
+    workerLLeg: new THREE.Group(),
+    workerRLeg: new THREE.Group(),
+    ladderGroup: new THREE.Group(),
+    smokePuffs: [],
+    truckCollider: { minX: 999, maxX: 999, minZ: 999, maxZ: 999, maxY: 0 },
+    workerCollider: { minX: 999, maxX: 999, minZ: 999, maxZ: 999, maxY: 0 }
+};
+
+(function buildMaintenanceAssets() {
+    const tG = maintSystem.truckGroup;
+    tG.visible = false;
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.3 });
+    const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, transparent: true, opacity: 0.65 });
+
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.35, 2.1), bodyMat);
+    cab.position.set(0, 1.05, 1.15);
+    cab.castShadow = true;
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.58, 0.08), glassMat);
+    windshield.position.set(0, 1.32, 2.18);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.92, 2.7), bodyMat);
+    bed.position.set(0, 0.84, -1.25);
+    bed.castShadow = true;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.22, 4.82), stripeMat);
+    stripe.position.set(0, 0.85, -0.2);
+
+    const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12);
+    wGeo.rotateZ(Math.PI / 2);
+    [[-1.08, 0.42, 1.45], [1.08, 0.42, 1.45], [-1.08, 0.42, -1.55], [1.08, 0.42, -1.55]].forEach(p => {
+        const w = new THREE.Mesh(wGeo, darkMat);
+        w.position.set(...p);
+        tG.add(w);
+    });
+
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.2, 10), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    beacon.position.set(0, 1.82, 1.1);
+    maintSystem.beaconMesh = beacon;
+
+    const rackLadder = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.12, 3.8), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.7 }));
+    rackLadder.position.set(0.65, 1.82, -0.4);
+    tG.add(cab, windshield, bed, stripe, beacon, rackLadder);
+    scene.add(tG);
+
+    const wG = maintSystem.workerGroup;
+    wG.visible = false;
+    const wSkin = new THREE.MeshStandardMaterial({ color: 0xe0ac69, roughness: 0.65 });
+    const wVest = new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.6 });
+    const wJeans = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.8 });
+    const wHat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3 });
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.56, 12), wVest);
+    torso.position.y = 1.18;
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 14), wSkin);
+    head.position.y = 1.62;
+    const hatDome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), wHat);
+    hatDome.position.y = 1.65;
+    const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.025, 14), wHat);
+    hatBrim.position.set(0, 1.65, 0.03);
+    maintSystem.workerHead = head;
+
+    const armGeo = new THREE.CylinderGeometry(0.048, 0.04, 0.48, 10);
+    const lMesh = new THREE.Mesh(armGeo, wSkin);
+    lMesh.position.y = -0.22;
+    maintSystem.workerLArm.position.set(-0.24, 1.42, 0);
+    maintSystem.workerLArm.add(lMesh);
+
+    const rMesh = new THREE.Mesh(armGeo, wSkin);
+    rMesh.position.y = -0.22;
+    const wrench = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.05), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 }));
+    wrench.position.set(0, -0.45, 0.08);
+    maintSystem.workerRArm.position.set(0.24, 1.42, 0);
+    maintSystem.workerRArm.add(rMesh, wrench);
+
+    const legGeo = new THREE.CylinderGeometry(0.068, 0.055, 0.78, 10);
+    const llMesh = new THREE.Mesh(legGeo, wJeans);
+    llMesh.position.y = -0.39;
+    maintSystem.workerLLeg.position.set(-0.1, 0.9, 0);
+    maintSystem.workerLLeg.add(llMesh);
+
+    const rlMesh = new THREE.Mesh(legGeo, wJeans);
+    rlMesh.position.y = -0.39;
+    maintSystem.workerRLeg.position.set(0.1, 0.9, 0);
+    maintSystem.workerRLeg.add(rlMesh);
+
+    wG.add(torso, head, hatDome, hatBrim, maintSystem.workerLArm, maintSystem.workerRArm, maintSystem.workerLLeg, maintSystem.workerRLeg);
+    scene.add(wG);
+
+    const lG = maintSystem.ladderGroup;
+    lG.visible = false;
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.35 });
+    [-0.24, 0.24].forEach(rx => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 5.7, 0.08), railMat);
+        rail.position.set(rx, 2.85, 0);
+        rail.castShadow = true;
+        lG.add(rail);
+    });
+    for (let r = 0; r < 14; r++) {
+        const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.48, 8), railMat);
+        rung.rotation.z = Math.PI / 2;
+        rung.position.set(0, 0.38 + r * 0.38, 0);
+        lG.add(rung);
+    }
+    lG.position.set(6.45, 0, -22.0);
+    lG.rotation.z = -0.16;
+    scene.add(lG);
+
+    const sGeo = new THREE.SphereGeometry(0.18, 8, 8);
+    const sMat = new THREE.MeshBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.65 });
+    for (let i = 0; i < 10; i++) {
+        const sp = new THREE.Mesh(sGeo, sMat.clone());
+        sp.visible = false;
+        scene.add(sp);
+        maintSystem.smokePuffs.push({ mesh: sp, age: Math.random() * 1.5, vx: (Math.random() - 0.5) * 0.6, vz: (Math.random() - 0.5) * 0.6 });
+    }
+
+    if (typeof colliders !== 'undefined') {
+        colliders.push(maintSystem.truckCollider, maintSystem.workerCollider);
+    }
+})();
+
+function setPowerOutage(isOut) {
+    if (typeof streetLampLights !== 'undefined') {
+        streetLampLights.forEach(l => l.intensity = isOut ? 0.05 : 1.4);
+    }
+    scene.traverse(obj => {
+        if (obj.isMesh && obj.material && obj.material.emissive && obj.material.emissive.getHex() === 0xfacc15) {
+            obj.material.emissiveIntensity = isOut ? 0.05 : 0.9;
+        }
+    });
+}
+
+function playCarHorn() {
+    if (!phoneSettings.sound) return;
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        [370, 466].forEach(freq => {
+            const osc = audioCtx.createOscillator();
+            const gn = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, now);
+            gn.gain.setValueAtTime(0.001, now);
+            gn.gain.linearRampToValueAtTime(0.18, now + 0.03);
+            gn.gain.setValueAtTime(0.18, now + 0.34);
+            gn.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+            osc.connect(gn);
+            gn.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.44);
+        });
+    } catch (e) {}
+}
+
+function triggerTransformerStrike() {
+    lightningFlashIntensity = 1.25;
+    if (typeof spawnLightningBoltVisual === 'function') spawnLightningBoltVisual(TRANSFORMER_POS.x, TRANSFORMER_POS.z, false);
+    playThunderSound(false);
+    if (maintSystem.state === 'idle') {
+        maintSystem.state = 'damaged';
+        // 25-30 in-game minutes (1200s = 24h -> 50s = 1h -> 25-30m = 20.8-25.0s)
+        maintSystem.dispatchTimer = 20.8 + Math.random() * 4.2;
+        setPowerOutage(true);
+        showStatusToast('⚡ Lightning hit the pole transformer! Power out!', '#f59e0b');
+    }
+}
+
+function updateMaintenanceSystem(dt) {
+    const m = maintSystem;
+    if (m.honkCooldown > 0) m.honkCooldown -= dt;
+
+    if (m.state !== 'idle' && m.state !== 'dispatched' && m.state !== 'leaving') {
+        m.smokePuffs.forEach(p => {
+            if (m.state === 'damaged' || m.state === 'arriving' || m.state === 'setup' || (m.state === 'fixing' && m.phaseTimer < 4.5)) {
+                p.mesh.visible = true;
+                p.age += dt;
+                if (p.age > 1.4) {
+                    p.age = 0;
+                    p.mesh.position.set(TRANSFORMER_POS.x + (Math.random() - 0.5) * 0.25, TRANSFORMER_POS.y + 0.35, TRANSFORMER_POS.z + (Math.random() - 0.5) * 0.25);
+                }
+                p.mesh.position.y += 1.35 * dt;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.z += p.vz * dt;
+                const sc = 0.6 + p.age * 1.1;
+                p.mesh.scale.setScalar(sc);
+                p.mesh.material.opacity = Math.max(0, 0.65 * (1 - p.age / 1.4));
+            } else {
+                p.mesh.visible = false;
+            }
+        });
+    } else {
+        m.smokePuffs.forEach(p => p.mesh.visible = false);
+    }
+
+    if (m.state === 'idle') return;
+
+    if (m.state === 'damaged') {
+        m.dispatchTimer -= dt;
+        if (m.dispatchTimer <= 0) {
+            m.state = 'arriving';
+            m.truckZ = -48;
+            m.truckGroup.visible = true;
+            m.waved = false;
+            m.offeredMoney = false;
+            m.tipCollected = false;
+        }
+        return;
+    }
+
+    if (m.truckGroup.visible) {
+        m.beaconPhase += dt * 10;
+        if (m.beaconMesh) m.beaconMesh.material.color.setHex(Math.sin(m.beaconPhase) > 0 ? 0xf97316 : 0x7c2d12);
+        Object.assign(m.truckCollider, { minX: m.truckX - 1.2, maxX: m.truckX + 1.2, minZ: m.truckZ - 2.45, maxZ: m.truckZ + 2.45, maxY: 1.9 });
+    } else {
+        Object.assign(m.truckCollider, { minX: 999, maxX: 999, minZ: 999, maxZ: 999, maxY: 0 });
+    }
+
+    if (m.workerGroup.visible) {
+        const wx = m.workerGroup.position.x, wz = m.workerGroup.position.z;
+        Object.assign(m.workerCollider, { minX: wx - 0.32, maxX: wx + 0.32, minZ: wz - 0.32, maxZ: wz + 0.32, maxY: 1.8 });
+    } else {
+        Object.assign(m.workerCollider, { minX: 999, maxX: 999, minZ: 999, maxZ: 999, maxY: 0 });
+    }
+
+    const distToWorker = m.workerGroup.visible ? Math.hypot(player.position.x - m.workerGroup.position.x, player.position.z - m.workerGroup.position.z) : 999;
+
+    if (m.workerGroup.visible && !m.waved && distToWorker < 3.4 && (m.state === 'setup' || m.state === 'packup' || m.state === 'fixing')) {
+        m.waved = true;
+        m.offeredMoney = true;
+        showStatusToast('👷 "Hey there! Here\'s $1 for keeping clear!" [Press E]', '#facc15');
+    }
+
+    if (m.state === 'arriving') {
+        m.truckZ += 11.5 * dt;
+        m.truckGroup.position.set(m.truckX, 0, m.truckZ);
+        if (m.truckZ >= m.parkZ) {
+            m.truckZ = m.parkZ;
+            m.truckGroup.position.z = m.parkZ;
+            m.state = 'setup';
+            m.phaseTimer = 0;
+            m.workerGroup.visible = true;
+            m.workerGroup.position.set(m.truckX + 1.4, 0.14, m.parkZ + 0.5);
+        }
+    } else if (m.state === 'setup') {
+        m.phaseTimer += dt;
+        const tx = 6.1, tz = -22.0;
+        const dx = tx - m.workerGroup.position.x, dz = tz - m.workerGroup.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.15) {
+            m.workerGroup.position.x += (dx / d) * 2.4 * dt;
+            m.workerGroup.position.z += (dz / d) * 2.4 * dt;
+            m.workerGroup.rotation.y = Math.atan2(dx, dz);
+            const sw = Math.sin(clock.elapsedTime * 10) * 0.5;
+            m.workerLLeg.rotation.x = sw;
+            m.workerRLeg.rotation.x = -sw;
+        } else {
+            m.workerLLeg.rotation.x = m.workerRLeg.rotation.x = 0;
+            m.ladderGroup.visible = true;
+            m.state = 'fixing';
+            m.phaseTimer = 0;
+        }
+    } else if (m.state === 'fixing') {
+        m.phaseTimer += dt;
+        const climbT = Math.min(1, m.phaseTimer / 1.4);
+        const descendT = m.phaseTimer > 6.6 ? Math.min(1, (m.phaseTimer - 6.6) / 1.4) : 0;
+        const hRatio = climbT - descendT;
+        m.workerGroup.position.set(6.45 - hRatio * 0.65, 0.14 + hRatio * 4.35, -22.0);
+        m.workerGroup.rotation.y = Math.PI / 2;
+
+        if (m.waved && m.phaseTimer < 2.2) {
+            const pDx = player.position.x - m.workerGroup.position.x, pDz = player.position.z - m.workerGroup.position.z;
+            m.workerGroup.rotation.y = Math.atan2(pDx, pDz);
+            m.workerLArm.rotation.x = 2.6;
+            m.workerLArm.rotation.z = -0.35 + Math.sin(clock.elapsedTime * 14) * 0.35;
+        } else {
+            m.workerLArm.rotation.x = 0.4;
+            m.workerLArm.rotation.z = 0;
+        }
+
+        if (hRatio > 0.85) {
+            m.workerRArm.rotation.x = 1.65 + Math.sin(clock.elapsedTime * 15) * 0.45;
+        } else {
+            const cl = Math.sin(clock.elapsedTime * 11) * 0.4;
+            m.workerRArm.rotation.x = 1.2 + cl;
+            m.workerLLeg.rotation.x = cl;
+            m.workerRLeg.rotation.x = -cl;
+        }
+
+        if (m.phaseTimer >= 8.0) {
+            setPowerOutage(false);
+            showStatusToast('✅ Utility worker restored power!', '#22c55e');
+            m.ladderGroup.visible = false;
+            m.workerGroup.position.set(6.1, 0.14, -22.0);
+            m.workerRArm.rotation.x = m.workerLArm.rotation.x = m.workerLArm.rotation.z = 0;
+            m.state = 'packup';
+            m.phaseTimer = 0;
+        }
+    } else if (m.state === 'packup') {
+        m.phaseTimer += dt;
+        const tx = m.truckX + 1.4, tz = m.parkZ + 0.5;
+        const dx = tx - m.workerGroup.position.x, dz = tz - m.workerGroup.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.15) {
+            m.workerGroup.position.x += (dx / d) * 2.5 * dt;
+            m.workerGroup.position.z += (dz / d) * 2.5 * dt;
+            m.workerGroup.rotation.y = Math.atan2(dx, dz);
+            const sw = Math.sin(clock.elapsedTime * 10) * 0.5;
+            m.workerLLeg.rotation.x = sw;
+            m.workerRLeg.rotation.x = -sw;
+        } else {
+            m.workerGroup.visible = false;
+            m.state = 'leaving';
+        }
+    } else if (m.state === 'leaving') {
+        const playerInFront = Math.abs(player.position.x - m.truckX) < 1.85 && player.position.z > m.truckZ + 1.8 && player.position.z < m.truckZ + 8.5;
+        if (playerInFront) {
+            if (m.honkCooldown <= 0) {
+                playCarHorn();
+                m.honkCooldown = 1.35;
+                showStatusToast('📯 BEEP BEEP! Move out from in front of the truck!', '#facc15');
+            }
+        } else {
+            m.truckZ += 13.5 * dt;
+            m.truckGroup.position.set(m.truckX, 0, m.truckZ);
+            if (m.truckZ > 54) {
+                m.truckGroup.visible = false;
+                m.state = 'idle';
+            }
+        }
+    }
+}
 
 const bandaidApplyAnim = { active: false, timer: 0, duration: 0.75 };
 const lightningAnim = { active: false, timer: 0, duration: 1.5, startX: 0, startZ: 0, knockX: 0, knockZ: 0, camPos: new THREE.Vector3(), camLook: new THREE.Vector3() };
@@ -446,12 +801,12 @@ function playPhoneTone(freq = 880, dur = 0.08, type = 'sine', vol = 0.14) {
         osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
         gn.gain.setValueAtTime(vol, audioCtx.currentTime);
         gn.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-        osc.connect(gn); gn.connect(ctx.destination);
+        osc.connect(gn); gn.connect(audioCtx.destination);
         osc.start(); osc.stop(audioCtx.currentTime + dur);
     } catch (e) {}
 }
 
-const directStrikeState = { pending: false, timer: 0, chance: 0.045 };
+const directStrikeState = { pending: false, timer: 0, chance: 0.045, transformerChance: 0.015 };
 let audioCtx = null;
 
 function playThunderSound(direct = false) {
@@ -476,11 +831,21 @@ function playThunderSound(direct = false) {
     } catch (e) {}
 }
 
+const isNearCellTower = () => Math.hypot(player.position.x - _cellTowerPos.x, player.position.z - _cellTowerPos.z) <= TOWER_ROD_RADIUS;
+
 function triggerLightningStrike(targetPlayer = false) {
+    const protectedByTower = isNearCellTower();
+    if (targetPlayer && protectedByTower) {
+        lightningFlashIntensity = 1.05;
+        if (typeof spawnLightningBoltVisual === 'function') spawnLightningBoltVisual(_cellTowerPos.x, _cellTowerPos.z, false);
+        playThunderSound(false);
+        showStatusToast('🗼 Cell tower lightning rod absorbed the strike!', '#38bdf8');
+        return;
+    }
     lightningFlashIntensity = targetPlayer ? 1.4 : 1.0;
     const a = Math.random() * Math.PI * 2, dist = 45 + Math.random() * 95;
-    const bx = targetPlayer ? player.position.x : player.position.x + Math.cos(a) * dist;
-    const bz = targetPlayer ? player.position.z : player.position.z + Math.sin(a) * dist;
+    const bx = targetPlayer ? player.position.x : (protectedByTower ? _cellTowerPos.x : player.position.x + Math.cos(a) * dist);
+    const bz = targetPlayer ? player.position.z : (protectedByTower ? _cellTowerPos.z : player.position.z + Math.sin(a) * dist);
     if (typeof spawnLightningBoltVisual === 'function') spawnLightningBoltVisual(bx, bz, targetPlayer);
     playThunderSound(targetPlayer);
 
@@ -510,14 +875,23 @@ function updateWeatherEffects(dt) {
     if (typeof updateRainParticles === 'function') updateRainParticles(dt, player.position.x, player.position.z);
 
     if (directStrikeState.pending) {
-        if ((directStrikeState.timer -= dt) <= 0) {
+        if (isNearCellTower()) {
+            directStrikeState.pending = false;
+            ozoneWarningEl.style.display = 'none';
+            triggerLightningStrike(true);
+            nextLightningCooldown = 6;
+        } else if ((directStrikeState.timer -= dt) <= 0) {
             directStrikeState.pending = false;
             ozoneWarningEl.style.display = 'none';
             triggerLightningStrike(true);
             nextLightningCooldown = 6;
         }
     } else if (currentWeather === 'Thunder' && (nextLightningCooldown -= dt) <= 0) {
-        if (!player.isDead && !rebirthAnim.active && !carEvent.active && !lightningAnim.active && Math.random() < directStrikeState.chance) {
+        const r = Math.random();
+        if (maintSystem.state === 'idle' && r < directStrikeState.transformerChance) {
+            triggerTransformerStrike();
+            nextLightningCooldown = 5 + Math.random() * 7;
+        } else if (!player.isDead && !rebirthAnim.active && !carEvent.active && !lightningAnim.active && !isNearCellTower() && r < directStrikeState.transformerChance + directStrikeState.chance) {
             directStrikeState.pending = true;
             directStrikeState.timer = 1.2;
             ozoneWarningEl.style.display = 'block';
@@ -1426,351 +1800,24 @@ function useBandaid() {
     Object.assign(bandaidApplyAnim, { active: true, timer: 0 });
 }
 
-function useSpite() {
-    const held = getHeldItem();
-    if (held?.type !== 'spite' || held.count <= 0) return;
-    consumeItemAtSlot(selectedSlot, 1);
-    player.thirst = Math.min(player.maxThirst, player.thirst + 30);
-    player.stamina = Math.min(player.maxStamina, player.stamina + 5);
-    showStatusToast('Drank Spite (+30 Thirst, +5 Stamina)', '#22c55e');
-}
-
-function useWaterBottle() {
-    const held = getHeldItem();
-    if (held?.type !== 'water' || held.count <= 0) return;
-    consumeItemAtSlot(selectedSlot, 1);
-    player.thirst = Math.min(player.maxThirst, player.thirst + 45);
-    showStatusToast('Drank Water Bottle (+45 Thirst)', '#38bdf8');
-}
-
-function useBigNac() {
-    const held = getHeldItem();
-    if (held?.type !== 'bignac' || held.count <= 0) return;
-    consumeItemAtSlot(selectedSlot, 1);
-    player.hunger = Math.min(player.maxHunger, player.hunger + 45);
-    player.health = Math.min(player.maxHealth, player.health + 10);
-    showStatusToast('Ate Big Nac (+45 Hunger, +10 HP)', '#f59e0b');
-}
-
-function useChips() {
-    const held = getHeldItem();
-    if (held?.type !== 'chips' || held.count <= 0) return;
-    consumeItemAtSlot(selectedSlot, 1);
-    player.hunger = Math.min(player.maxHunger, player.hunger + 20);
-    player.thirst = Math.max(0, player.thirst - 5);
-    showStatusToast('Ate Chips (+20 Hunger, -5 Thirst)', '#f59e0b');
-}
-
-function usePregnancyTest() {
-    const held = getHeldItem();
-    if (held?.type !== 'pregtest' || held.count <= 0) return;
-    consumeItemAtSlot(selectedSlot, 1);
-    unlockBadge('false_alarm');
-    showStatusToast('🧪 Pregnancy Test Result: NEGATIVE (1 Line)', '#f472b6');
-}
-
-function updateVitalsAndProps(dt) {
-    if (!player.isDead && !rebirthAnim.active) {
-        player.hunger = Math.max(0, player.hunger - 0.12 * dt);
-        player.thirst = Math.max(0, player.thirst - 0.18 * dt);
-        if (player.hunger <= 0 || player.thirst <= 0) {
-            player.health = Math.max(0, player.health - 1.2 * dt);
-            if (player.health <= 0) return triggerPlayerDeath('starvation');
-        }
-    }
-
-    if (player.activeBandaidTimer > 0 && !player.isDead && (player.activeBandaidTimer -= dt) <= 0) {
-        player.activeBandaidTimer = 0;
-        if (typeof spawnDroppedBandaid === 'function') spawnDroppedBandaid(player.position.x, player.position.z);
-        if (!player.bleeding) player.health = Math.min(player.maxHealth, player.health + 5);
-    }
-
-    let prompt = null;
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
-        if (Math.hypot(player.position.x - _vendingPos.x, player.position.z - _vendingPos.z) < 2.4) {
-            prompt = 'Press [E] to Use Vending Machine';
-        } else if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) {
-            prompt = 'Press [E] to End Yourself Early';
-        } else if (typeof usedBandaids !== 'undefined' && usedBandaids.some(b => Math.hypot(player.position.x - b.position.x, player.position.z - b.position.z) < 1.9)) {
-            prompt = 'Press [E] to Pick Up Used Bandaid';
-        } else if (_trashCans.some(c => Math.hypot(player.position.x - c.x, player.position.z - c.z) < 2.1)) {
-            const trashCount = getTotalItemCount('trash');
-            if (trashCount > 0) prompt = `Press [E] to Throw Away Used Bandaids (${trashCount}) (+$${(trashCount * 0.25).toFixed(2)})`;
-            else if (!player.kidneyRemoved && isHoldingNothing()) prompt = 'Press [E] to Throw Away Your Own Kidney (Uncurable)';
-        }
-    }
-    if (dom.interactPrompt) {
-        dom.interactPrompt.textContent = prompt || '';
-        dom.interactPrompt.style.display = prompt ? 'block' : 'none';
-    }
-
-    if (player.damageFlash > 0) player.damageFlash = Math.max(0, player.damageFlash - dt * 1.4);
-
-    if (player.bleeding && !player.isDead) {
-        player.bleedRemaining = Math.max(0, player.bleedRemaining - dt);
-        player.health = Math.max(0, player.health - (player.health / Math.max(0.1, player.bleedRemaining)) * dt);
-        if (dom.bleedWarning) dom.bleedWarning.style.display = 'block';
-        if (dom.bleedTimer) dom.bleedTimer.textContent = `${player.bleedRemaining.toFixed(1)}s`;
-
-        const urgency = 1 - Math.min(1, player.bleedRemaining / player.bleedTotal);
-        const pulse = (Math.sin(clock.elapsedTime * (4 + urgency * 10)) * 0.5 + 0.5) * 0.25;
-        if (dom.redVignette) dom.redVignette.style.opacity = Math.min(1, 0.28 + urgency * 0.55 + pulse + player.damageFlash * 0.4).toFixed(3);
-
-        if (dom.eyelidTop && dom.eyelidBottom) {
-            const barVh = player.bleedRemaining <= 5.0 ? Math.min(50, (1 - player.bleedRemaining / 5.0) * 50) : 0;
-            dom.eyelidTop.style.height = dom.eyelidBottom.style.height = `${barVh.toFixed(1)}vh`;
-        }
-        if (player.health <= 0 || player.bleedRemaining <= 0) triggerPlayerDeath(player.bleedCause);
-    } else if (!rebirthAnim.active && !player.isDead) {
-        if (dom.bleedWarning) dom.bleedWarning.style.display = 'none';
-        if (dom.redVignette) dom.redVignette.style.opacity = player.damageFlash.toFixed(3);
-        if (dom.eyelidTop && dom.eyelidBottom) dom.eyelidTop.style.height = dom.eyelidBottom.style.height = '0vh';
-    }
-
-    if (dom.healthFill) dom.healthFill.style.width = `${(player.health / player.maxHealth) * 100}%`;
-    if (dom.healthText) dom.healthText.textContent = Math.ceil(player.health);
-    if (dom.staminaFill) dom.staminaFill.style.width = `${(player.stamina / player.maxStamina) * 100}%`;
-    if (dom.staminaText) dom.staminaText.textContent = Math.ceil(player.stamina);
-    if (dom.hungerFill) dom.hungerFill.style.width = `${(player.hunger / player.maxHunger) * 100}%`;
-    if (dom.hungerText) dom.hungerText.textContent = Math.ceil(player.hunger);
-    if (dom.thirstFill) dom.thirstFill.style.width = `${(player.thirst / player.maxThirst) * 100}%`;
-    if (dom.thirstText) dom.thirstText.textContent = Math.ceil(player.thirst);
-}
-
-const keys = {};
-const forwardVec = new THREE.Vector3(), rightVec = new THREE.Vector3(), moveDirVec = new THREE.Vector3();
-
-function handleInteract() {
-    if (carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead) return;
-    if (vendingOpen) return closeVendingModal();
-    if (Math.hypot(player.position.x - _vendingPos.x, player.position.z - _vendingPos.z) < 2.4) return openVendingModal();
-    if ((player.bleeding || player.health <= 15) && Math.hypot(player.position.x - _gravePos.x, player.position.z - _gravePos.z) < 2.6) return triggerPlayerDeath('depression');
-
-    if (typeof usedBandaids !== 'undefined') {
-        for (let i = usedBandaids.length - 1; i >= 0; i--) {
-            if (Math.hypot(player.position.x - usedBandaids[i].position.x, player.position.z - usedBandaids[i].position.z) < 1.9) {
-                const slotIdx = addItemToInventory('trash', 1);
-                if (slotIdx !== false) { scene.remove(usedBandaids[i]); usedBandaids.splice(i, 1); selectHotbarSlot(slotIdx); }
-                return;
-            }
-        }
-    }
-
-    if (_trashCans.some(c => Math.hypot(player.position.x - c.x, player.position.z - c.z) < 2.1)) {
-        const trashCount = getTotalItemCount('trash');
-        if (trashCount > 0) {
-            unlockBadge('good_pedestrian');
-            for (let b = 0; b < trashCount; b++) addWalletTransaction(0.25, 'picking up and not littering');
-            removeItemsByType('trash', trashCount);
-            return;
-        }
-        if (!player.kidneyRemoved && isHoldingNothing()) {
-            Object.assign(player, { kidneyRemoved: true, health: Math.max(1, player.health - 30), bleeding: true, bleedCause: 'kidney', bleedTotal: 8.0, bleedRemaining: 8.0, damageFlash: 1.0 });
-            return;
-        }
-    }
-    activateHeldItem();
-}
-
-window.addEventListener('keydown', e => {
-    if (e.code === 'Escape' && vendingOpen) return closeVendingModal();
-    if (carEvent.active) { if (e.code === 'Space' && !e.repeat) mashQTE(); return; }
-    if (rebirthAnim.active || lightningAnim.active || player.isDead) return;
-    keys[e.code] = true;
-    if (e.code.startsWith('Digit')) {
-        const d = parseInt(e.code.replace('Digit', ''), 10);
-        selectHotbarSlot(d === 0 ? 9 : d - 1);
-    }
-    if (e.code === 'KeyC' && !e.repeat && !vendingOpen) player.isCrouching = !player.isCrouching;
-    if (e.code === 'Space' && !vendingOpen && player.isGrounded && player.stamina >= 12) {
-        player.velocity.y = 7.8; player.isGrounded = false; player.isCrouching = false;
-        player.stamina = Math.max(0, player.stamina - 12); player.staminaRegenDelay = 0.2;
-    }
-    if (e.code === 'KeyE' && !e.repeat) handleInteract();
-});
-window.addEventListener('keyup', e => keys[e.code] = false);
-
-let isDragging = false, prevMouse = { x: 0, y: 0 };
-canvas.addEventListener('mousedown', e => {
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
-        isDragging = true; prevMouse = { x: e.clientX, y: e.clientY };
-    }
-});
-window.addEventListener('mouseup', () => isDragging = false);
-window.addEventListener('mousemove', e => {
-    if (!isDragging || carEvent.active || rebirthAnim.active || lightningAnim.active || player.isDead || vendingOpen) return;
-    player.yaw -= (e.clientX - prevMouse.x) * 0.004;
-    player.pitch = THREE.MathUtils.clamp(player.pitch - (e.clientY - prevMouse.y) * 0.004, -Math.PI / 2.1, Math.PI / 2.1);
-    prevMouse = { x: e.clientX, y: e.clientY };
-});
-
-document.querySelectorAll('.t-btn').forEach(btn => {
-    const code = btn.getAttribute('data-key');
-    btn.addEventListener('touchstart', e => {
-        e.preventDefault();
-        if (carEvent.active) { if (code === 'Space') mashQTE(); return; }
-        if (rebirthAnim.active || lightningAnim.active || player.isDead) return;
-        keys[code] = true;
-        if (code === 'KeyC' && !vendingOpen) player.isCrouching = !player.isCrouching;
-        if (code === 'Space' && !vendingOpen && player.isGrounded && player.stamina >= 12) {
-            player.velocity.y = 7.8; player.isGrounded = false; player.stamina = Math.max(0, player.stamina - 12); player.staminaRegenDelay = 0.2;
-        }
-        if (code === 'KeyE') handleInteract();
-    });
-    btn.addEventListener('touchend', e => { e.preventDefault(); keys[code] = false; });
-});
-
-window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-function resolveWorldCollisions() {
-    const r = player.radius, feetY = player.position.y - player.currentHeight;
-    let highest = (Math.abs(player.position.x) >= 4.5 && Math.abs(player.position.x) <= 6.9) ? 0.14 : 0;
-
-    if (typeof colliders !== 'undefined') {
-        for (let i = 0; i < colliders.length; i++) {
-            const b = colliders[i];
-            const cx = THREE.MathUtils.clamp(player.position.x, b.minX, b.maxX);
-            const cz = THREE.MathUtils.clamp(player.position.z, b.minZ, b.maxZ);
-            const dx = player.position.x - cx, dz = player.position.z - cz, dSq = dx * dx + dz * dz;
-            if (dSq < r * r) {
-                if (feetY >= b.maxY - 0.25 && player.velocity.y <= 0) highest = Math.max(highest, b.maxY);
-                else if (feetY < b.maxY - 0.25) {
-                    const dist = Math.sqrt(dSq);
-                    if (dist > 0.0001) {
-                        player.position.x += (dx / dist) * (r - dist);
-                        player.position.z += (dz / dist) * (r - dist);
-                    } else player.position.z += r;
-                }
-            }
-        }
-    }
-    player.groundY = highest;
-}
-
-const clock = new THREE.Clock();
-const MAX_BOUND = _halfBorder - 0.6;
-
-function animate() {
-    requestAnimationFrame(animate);
-    const dt = Math.min(clock.getDelta(), 0.1);
-
-    updateWeatherEffects(dt);
-    updateDayNightCycle(dt);
-    updateVitalsAndProps(dt);
-    updateCarEvent(dt);
-    updateRebirthAnimation(dt);
-    updateLightningAnimation(dt);
-    if (typeof updateDirtClods === 'function') updateDirtClods(dt);
-
-    let horizSpeed = 0, isRunning = false;
-    if (!carEvent.active && !rebirthAnim.active && !lightningAnim.active && !player.isDead && !vendingOpen) {
-        if (keys['ArrowLeft']) player.yaw += 2 * dt;
-        if (keys['ArrowRight']) player.yaw -= 2 * dt;
-        if (keys['ArrowUp']) player.pitch += 2 * dt;
-        if (keys['ArrowDown']) player.pitch -= 2 * dt;
-        player.pitch = THREE.MathUtils.clamp(player.pitch, -Math.PI / 2.1, Math.PI / 2.1);
-        camera.rotation.y = player.yaw;
-        camera.rotation.x = player.pitch;
-
-        const wantsRun = !!(keys['ShiftLeft'] || keys['ShiftRight']) && !player.isCrouching;
-        const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-        forwardVec.set(-sinY, 0, -cosY);
-        rightVec.set(cosY, 0, -sinY);
-        moveDirVec.set(0, 0, 0);
-        if (keys['KeyW']) moveDirVec.add(forwardVec);
-        if (keys['KeyS']) moveDirVec.sub(forwardVec);
-        if (keys['KeyD']) moveDirVec.add(rightVec);
-        if (keys['KeyA']) moveDirVec.sub(rightVec);
-
-        const isMoving = moveDirVec.lengthSq() > 0;
-        isRunning = wantsRun && isMoving && player.stamina > 1;
-        const moveSpeed = player.isCrouching ? 4.0 : (isRunning ? 12.5 : 7.0);
-        if (isMoving) {
-            moveDirVec.normalize();
-            player.position.x += moveDirVec.x * moveSpeed * dt;
-            player.position.z += moveDirVec.z * moveSpeed * dt;
-            horizSpeed = moveSpeed;
-        }
-
-        player.position.x = THREE.MathUtils.clamp(player.position.x, -MAX_BOUND, MAX_BOUND);
-        player.position.z = THREE.MathUtils.clamp(player.position.z, -MAX_BOUND, MAX_BOUND);
-        resolveWorldCollisions();
-
-        player.currentHeight = THREE.MathUtils.lerp(player.currentHeight, player.isCrouching ? player.crouchHeight : player.standingHeight, 12 * dt);
-        player.velocity.y -= 20 * dt;
-        player.position.y += player.velocity.y * dt;
-
-        const floor = player.groundY + player.currentHeight;
-        if (player.position.y <= floor) {
-            player.position.y = floor; player.velocity.y = 0; player.isGrounded = true;
-        } else player.isGrounded = false;
-
-        if (isRunning) {
-            player.stamina = Math.max(0, player.stamina - 22 * dt); player.staminaRegenDelay = 0.2;
-        } else if (!player.isGrounded) {
-            player.staminaRegenDelay = Math.max(player.staminaRegenDelay, 0.2);
-        } else if (!wantsRun) {
-            if (player.staminaRegenDelay > 0) player.staminaRegenDelay = Math.max(0, player.staminaRegenDelay - dt);
-            else player.stamina = Math.min(player.maxStamina, player.stamina + 16 * dt);
-        }
-
-        camera.position.set(player.position.x - sinY * 0.14, player.position.y, player.position.z - cosY * 0.14);
-    }
-
-    updatePlayerRigAnimation(dt, horizSpeed, isRunning, player.isCrouching, player.isGrounded);
-    if (typeof updateClouds === 'function') updateClouds(dt, currentWeather === 'Thunder' ? 3.2 : (currentWeather === 'Rain' ? 2.0 : 1.0));
-    renderer.render(scene, camera);
-
-    const isCameraViewOpen = phoneOpen && $('app-camera')?.style.display === 'flex';
-    const shouldUpdateViewfinder = isCameraViewOpen && (++viewfinderFrameSkip % 4 === 0);
-
-    if (pendingPhotoCapture || shouldUpdateViewfinder) {
-        const cfg = syncCameraCanvasSize();
-        if (cameraSelfieMode) {
-            const origPos = camera.position.clone();
-            const origRot = camera.rotation.clone();
-            const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-            const rightX = cosY, rightZ = -sinY;
-            camera.position.set(
-                player.position.x - sinY * 0.85 + rightX * 0.28,
-                player.position.y - 0.05,
-                player.position.z - cosY * 0.85 + rightZ * 0.28
-            );
-            camera.lookAt(player.position.x, player.position.y - 0.12, player.position.z);
-            renderer.render(scene, camera);
-            if (pendingPhotoCapture) { pendingPhotoCapture = false; capture144pFrame(); }
-            if (shouldUpdateViewfinder) {
-                drawViewfinderToLowRes(cfg);
-                const pv = $('cam-live-preview');
-                if (pv) pv.src = lowResCanvas.toDataURL('image/jpeg', 0.35);
-            }
-            camera.position.copy(origPos);
-            camera.rotation.copy(origRot);
-            renderer.render(scene, camera);
-        } else {
-            if (pendingPhotoCapture) { pendingPhotoCapture = false; capture144pFrame(); }
-            if (shouldUpdateViewfinder) {
-                drawViewfinderToLowRes(cfg);
-                const pv = $('cam-live-preview');
-                if (pv) pv.src = lowResCanvas.toDataURL('image/jpeg', 0.35);
-            }
-        }
-    }
-}
-
-function startGame() {
-    initDefaultInventory();
-    renderWeatherUI();
-    renderWalletUI();
-    renderBadgesUI();
-    renderPhotosUI();
-    applyPhoneSettingsUI();
-    if (typeof updateClouds === 'function') updateClouds(0, 1);
-    animate();
-}
-
-document.readyState === 'complete' ? startGame() : window.addEventListener('load', startGame);
+function useSpite(){const h=getHeldItem();if(h?.type!=='spite'||h.count<=0)return;consumeItemAtSlot(selectedSlot,1);player.thirst=Math.min(player.maxThirst,player.thirst+30);player.stamina=Math.min(player.maxStamina,player.stamina+5);showStatusToast('Drank Spite (+30 Thirst, +5 Stamina)','#22c55e')}
+function useWaterBottle(){const h=getHeldItem();if(h?.type!=='water'||h.count<=0)return;consumeItemAtSlot(selectedSlot,1);player.thirst=Math.min(player.maxThirst,player.thirst+45);showStatusToast('Drank Water Bottle (+45 Thirst)','#38bdf8')}
+function useBigNac(){const h=getHeldItem();if(h?.type!=='bignac'||h.count<=0)return;consumeItemAtSlot(selectedSlot,1);player.hunger=Math.min(player.maxHunger,player.hunger+45);player.health=Math.min(player.maxHealth,player.health+10);showStatusToast('Ate Big Nac (+45 Hunger, +10 HP)','#f59e0b')}
+function useChips(){const h=getHeldItem();if(h?.type!=='chips'||h.count<=0)return;consumeItemAtSlot(selectedSlot,1);player.hunger=Math.min(player.maxHunger,player.hunger+20);player.thirst=Math.max(0,player.thirst-5);showStatusToast('Ate Chips (+20 Hunger, -5 Thirst)','#f59e0b')}
+function usePregnancyTest(){const h=getHeldItem();if(h?.type!=='pregtest'||h.count<=0)return;consumeItemAtSlot(selectedSlot,1);unlockBadge('false_alarm');showStatusToast('🧪 Pregnancy Test Result: NEGATIVE (1 Line)','#f472b6')}
+function updateVitalsAndProps(dt){if(!player.isDead&&!rebirthAnim.active){player.hunger=Math.max(0,player.hunger-0.12*dt);player.thirst=Math.max(0,player.thirst-0.18*dt);if(player.hunger<=0||player.thirst<=0){player.health=Math.max(0,player.health-1.2*dt);if(player.health<=0)return triggerPlayerDeath('starvation')}}if(player.activeBandaidTimer>0&&!player.isDead&&(player.activeBandaidTimer-=dt)<=0){player.activeBandaidTimer=0;if(typeof spawnDroppedBandaid==='function')spawnDroppedBandaid(player.position.x,player.position.z);if(!player.bleeding)player.health=Math.min(player.maxHealth,player.health+5)}let prompt=null;if(!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){if(maintState.active&&maintState.phase!=='drive_in'&&maintState.phase!=='drive_out'&&!maintState.tipClaimed&&Math.hypot(player.position.x-maintWorker.position.x,player.position.z-maintWorker.position.z)<3.0)prompt='Press [E] to Accept $1.00 Tip from Utility Worker';else if(Math.hypot(player.position.x-_vendingPos.x,player.position.z-_vendingPos.z)<2.4)prompt='Press [E] to Use Vending Machine';else if((player.bleeding||player.health<=15)&&Math.hypot(player.position.x-_gravePos.x,player.position.z-_gravePos.z)<2.6)prompt='Press [E] to End Yourself Early';else if(typeof usedBandaids!=='undefined'&&usedBandaids.some(b=>Math.hypot(player.position.x-b.position.x,player.position.z-b.position.z)<1.9))prompt='Press [E] to Pick Up Used Bandaid';else if(_trashCans.some(c=>Math.hypot(player.position.x-c.x,player.position.z-c.z)<2.1)){const tc=getTotalItemCount('trash');if(tc>0)prompt=`Press [E] to Throw Away Used Bandaids (${tc}) (+$${(tc*0.25).toFixed(2)})`;else if(!player.kidneyRemoved&&isHoldingNothing())prompt='Press [E] to Throw Away Your Own Kidney (Uncurable)'}}if(dom.interactPrompt){dom.interactPrompt.textContent=prompt||'';dom.interactPrompt.style.display=prompt?'block':'none'}if(player.damageFlash>0)player.damageFlash=Math.max(0,player.damageFlash-dt*1.4);if(player.bleeding&&!player.isDead){player.bleedRemaining=Math.max(0,player.bleedRemaining-dt);player.health=Math.max(0,player.health-(player.health/Math.max(0.1,player.bleedRemaining))*dt);if(dom.bleedWarning)dom.bleedWarning.style.display='block';if(dom.bleedTimer)dom.bleedTimer.textContent=`${player.bleedRemaining.toFixed(1)}s`;const urgency=1-Math.min(1,player.bleedRemaining/player.bleedTotal),pulse=(Math.sin(clock.elapsedTime*(4+urgency*10))*0.5+0.5)*0.25;if(dom.redVignette)dom.redVignette.style.opacity=Math.min(1,0.28+urgency*0.55+pulse+player.damageFlash*0.4).toFixed(3);if(dom.eyelidTop&&dom.eyelidBottom){const barVh=player.bleedRemaining<=5.0?Math.min(50,(1-player.bleedRemaining/5.0)*50):0;dom.eyelidTop.style.height=dom.eyelidBottom.style.height=`${barVh.toFixed(1)}vh`}if(player.health<=0||player.bleedRemaining<=0)triggerPlayerDeath(player.bleedCause)}else if(!rebirthAnim.active&&!player.isDead){if(dom.bleedWarning)dom.bleedWarning.style.display='none';if(dom.redVignette)dom.redVignette.style.opacity=player.damageFlash.toFixed(3);if(dom.eyelidTop&&dom.eyelidBottom)dom.eyelidTop.style.height=dom.eyelidBottom.style.height='0vh'}if(dom.healthFill)dom.healthFill.style.width=`${(player.health/player.maxHealth)*100}%`;if(dom.healthText)dom.healthText.textContent=Math.ceil(player.health);if(dom.staminaFill)dom.staminaFill.style.width=`${(player.stamina/player.maxStamina)*100}%`;if(dom.staminaText)dom.staminaText.textContent=Math.ceil(player.stamina);if(dom.hungerFill)dom.hungerFill.style.width=`${(player.hunger/player.maxHunger)*100}%`;if(dom.hungerText)dom.hungerText.textContent=Math.ceil(player.hunger);if(dom.thirstFill)dom.thirstFill.style.width=`${(player.thirst/player.maxThirst)*100}%`;if(dom.thirstText)dom.thirstText.textContent=Math.ceil(player.thirst)}
+const keys={},forwardVec=new THREE.Vector3(),rightVec=new THREE.Vector3(),moveDirVec=new THREE.Vector3();
+function handleInteract(){if(carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead)return;if(vendingOpen)return closeVendingModal();if(maintState.active&&maintState.phase!=='drive_in'&&maintState.phase!=='drive_out'&&!maintState.tipClaimed&&Math.hypot(player.position.x-maintWorker.position.x,player.position.z-maintWorker.position.z)<3.0){maintState.tipClaimed=true;addWalletTransaction(1.00,'Utility worker tip');showStatusToast('👷 Utility worker handed you $1.00!','#facc15');playPhoneTone(987,0.1,'triangle',0.16);return}if(Math.hypot(player.position.x-_vendingPos.x,player.position.z-_vendingPos.z)<2.4)return openVendingModal();if((player.bleeding||player.health<=15)&&Math.hypot(player.position.x-_gravePos.x,player.position.z-_gravePos.z)<2.6)return triggerPlayerDeath('depression');if(typeof usedBandaids!=='undefined'){for(let i=usedBandaids.length-1;i>=0;i--){if(Math.hypot(player.position.x-usedBandaids[i].position.x,player.position.z-usedBandaids[i].position.z)<1.9){const slotIdx=addItemToInventory('trash',1);if(slotIdx!==false){scene.remove(usedBandaids[i]);usedBandaids.splice(i,1);selectHotbarSlot(slotIdx)}return}}}if(_trashCans.some(c=>Math.hypot(player.position.x-c.x,player.position.z-c.z)<2.1)){const tc=getTotalItemCount('trash');if(tc>0){unlockBadge('good_pedestrian');for(let b=0;b<tc;b++)addWalletTransaction(0.25,'picking up and not littering');removeItemsByType('trash',tc);return}if(!player.kidneyRemoved&&isHoldingNothing()){Object.assign(player,{kidneyRemoved:true,health:Math.max(1,player.health-30),bleeding:true,bleedCause:'kidney',bleedTotal:8.0,bleedRemaining:8.0,damageFlash:1.0});return}}activateHeldItem()}
+window.addEventListener('keydown',e=>{if(e.code==='Escape'&&vendingOpen)return closeVendingModal();if(carEvent.active){if(e.code==='Space'&&!e.repeat)mashQTE();return}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[e.code]=true;if(e.code.startsWith('Digit')){const d=parseInt(e.code.replace('Digit',''),10);selectHotbarSlot(d===0?9:d-1)}if(e.code==='KeyC'&&!e.repeat&&!vendingOpen)player.isCrouching=!player.isCrouching;if(e.code==='Space'&&!vendingOpen&&player.isGrounded&&player.stamina>=12){player.velocity.y=7.8;player.isGrounded=false;player.isCrouching=false;player.stamina=Math.max(0,player.stamina-12);player.staminaRegenDelay=0.2}if(e.code==='KeyE'&&!e.repeat)handleInteract()});
+window.addEventListener('keyup',e=>keys[e.code]=false);
+let isDragging=false,prevMouse={x:0,y:0};
+canvas.addEventListener('mousedown',e=>{if(!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){isDragging=true;prevMouse={x:e.clientX,y:e.clientY}}});
+window.addEventListener('mouseup',()=>isDragging=false);
+window.addEventListener('mousemove',e=>{if(!isDragging||carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead||vendingOpen)return;player.yaw-=(e.clientX-prevMouse.x)*0.004;player.pitch=THREE.MathUtils.clamp(player.pitch-(e.clientY-prevMouse.y)*0.004,-Math.PI/2.1,Math.PI/2.1);prevMouse={x:e.clientX,y:e.clientY}});
+document.querySelectorAll('.t-btn').forEach(btn=>{const code=btn.getAttribute('data-key');btn.addEventListener('touchstart',e=>{e.preventDefault();if(carEvent.active){if(code==='Space')mashQTE();return}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[code]=true;if(code==='KeyC'&&!vendingOpen)player.isCrouching=!player.isCrouching;if(code==='Space'&&!vendingOpen&&player.isGrounded&&player.stamina>=12){player.velocity.y=7.8;player.isGrounded=false;player.stamina=Math.max(0,player.stamina-12);player.staminaRegenDelay=0.2}if(code==='KeyE')handleInteract()});btn.addEventListener('touchend',e=>{e.preventDefault();keys[code]=false})});
+window.addEventListener('resize',()=>{camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight)});
+function resolveWorldCollisions(){const r=player.radius,feetY=player.position.y-player.currentHeight;let highest=(Math.abs(player.position.x)>=4.5&&Math.abs(player.position.x)<=6.9)?0.14:0;if(typeof colliders!=='undefined'){for(let i=0;i<colliders.length;i++){const b=colliders[i],cx=THREE.MathUtils.clamp(player.position.x,b.minX,b.maxX),cz=THREE.MathUtils.clamp(player.position.z,b.minZ,b.maxZ),dx=player.position.x-cx,dz=player.position.z-cz,dSq=dx*dx+dz*dz;if(dSq<r*r){if(feetY>=b.maxY-0.25&&player.velocity.y<=0)highest=Math.max(highest,b.maxY);else if(feetY<b.maxY-0.25){const dist=Math.sqrt(dSq);if(dist>0.0001){player.position.x+=(dx/dist)*(r-dist);player.position.z+=(dz/dist)*(r-dist)}else player.position.z+=r}}}}if(maintState.active&&maintTruck.visible){const cx=THREE.MathUtils.clamp(player.position.x,maintTruck.position.x-1.2,maintTruck.position.x+1.2),cz=THREE.MathUtils.clamp(player.position.z,maintTruck.position.z-2.4,maintTruck.position.z+2.4),dx=player.position.x-cx,dz=player.position.z-cz,dSq=dx*dx+dz*dz;if(dSq<r*r&&feetY<1.8){const dist=Math.sqrt(dSq);if(dist>0.0001){player.position.x+=(dx/dist)*(r-dist);player.position.z+=(dz/dist)*(r-dist)}else player.position.z+=r}}player.groundY=highest}
+const clock=new THREE.Clock(),MAX_BOUND=_halfBorder-0.6;
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),0.1);updateWeatherEffects(dt);updateMaintenanceEvent(dt);updateDayNightCycle(dt);updateVitalsAndProps(dt);updateCarEvent(dt);updateRebirthAnimation(dt);updateLightningAnimation(dt);if(typeof updateDirtClods==='function')updateDirtClods(dt);let horizSpeed=0,isRunning=false;if(!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){if(keys['ArrowLeft'])player.yaw+=2*dt;if(keys['ArrowRight'])player.yaw-=2*dt;if(keys['ArrowUp'])player.pitch+=2*dt;if(keys['ArrowDown'])player.pitch-=2*dt;player.pitch=THREE.MathUtils.clamp(player.pitch,-Math.PI/2.1,Math.PI/2.1);camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;const wantsRun=!!(keys['ShiftLeft']||keys['ShiftRight'])&&!player.isCrouching,sinY=Math.sin(player.yaw),cosY=Math.cos(player.yaw);forwardVec.set(-sinY,0,-cosY);rightVec.set(cosY,0,-sinY);moveDirVec.set(0,0,0);if(keys['KeyW'])moveDirVec.add(forwardVec);if(keys['KeyS'])moveDirVec.sub(forwardVec);if(keys['KeyD'])moveDirVec.add(rightVec);if(keys['KeyA'])moveDirVec.sub(rightVec);const isMoving=moveDirVec.lengthSq()>0;isRunning=wantsRun&&isMoving&&player.stamina>1;const moveSpeed=player.isCrouching?4.0:(isRunning?12.5:7.0);if(isMoving){moveDirVec.normalize();player.position.x+=moveDirVec.x*moveSpeed*dt;player.position.z+=moveDirVec.z*moveSpeed*dt;horizSpeed=moveSpeed}player.position.x=THREE.MathUtils.clamp(player.position.x,-MAX_BOUND,MAX_BOUND);player.position.z=THREE.MathUtils.clamp(player.position.z,-MAX_BOUND,MAX_BOUND);resolveWorldCollisions();player.currentHeight=THREE.MathUtils.lerp(player.currentHeight,player.isCrouching?player.crouchHeight:player.standingHeight,12*dt);player.velocity.y-=20*dt;player.position.y+=player.velocity.y*dt;const floor=player.groundY+player.currentHeight;if(player.position.y<=floor){player.position.y=floor;player.velocity.y=0;player.isGrounded=true}else player.isGrounded=false;if(isRunning){player.stamina=Math.max(0,player.stamina-22*dt);player.staminaRegenDelay=0.2}else if(!player.isGrounded)player.staminaRegenDelay=Math.max(player.staminaRegenDelay,0.2);else if(!wantsRun){if(player.staminaRegenDelay>0)player.staminaRegenDelay=Math.max(0,player.staminaRegenDelay-dt);else player.stamina=Math.min(player.maxStamina,player.stamina+16*dt)}camera.position.set(player.position.x-sinY*0.14,player.position.y,player.position.z-cosY*0.14)}updatePlayerRigAnimation(dt,horizSpeed,isRunning,player.isCrouching,player.isGrounded);if(typeof updateClouds==='function')updateClouds(dt,currentWeather==='Thunder'?3.2:(currentWeather==='Rain'?2.0:1.0));renderer.render(scene,camera);const isCameraViewOpen=phoneOpen&&$('app-camera')?.style.display==='flex',shouldUpdateViewfinder=isCameraViewOpen&&(++viewfinderFrameSkip%4===0);if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize();if(cameraSelfieMode){const origPos=camera.position.clone(),origRot=camera.rotation.clone(),sinY=Math.sin(player.yaw),cosY=Math.cos(player.yaw),rightX=cosY,rightZ=-sinY;camera.position.set(player.position.x-sinY*0.85+rightX*0.28,player.position.y-0.05,player.position.z-cosY*0.85+rightZ*0.28);camera.lookAt(player.position.x,player.position.y-0.12,player.position.z);renderer.render(scene,camera);if(pendingPhotoCapture){pendingPhotoCapture=false;capture144pFrame()}if(shouldUpdateViewfinder){drawViewfinderToLowRes(cfg);const pv=$('cam-live-preview');if(pv)pv.src=lowResCanvas.toDataURL('image/jpeg',0.35)}camera.position.copy(origPos);camera.rotation.copy(origRot);renderer.render(scene,camera)}else{if(pendingPhotoCapture){pendingPhotoCapture=false;capture144pFrame()}if(shouldUpdateViewfinder){drawViewfinderToLowRes(cfg);const pv=$('cam-live-preview');if(pv)pv.src=lowResCanvas.toDataURL('image/jpeg',0.35)}}}}
+function startGame(){initDefaultInventory();renderWeatherUI();renderWalletUI();renderBadgesUI();renderPhotosUI();applyPhoneSettingsUI();if(typeof updateClouds==='function')updateClouds(0,1);animate()}
+document.readyState==='complete'?startGame():window.addEventListener('load',startGame);
