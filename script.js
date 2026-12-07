@@ -3,17 +3,17 @@ const _vendingPos=typeof VENDING_POS!=='undefined'?VENDING_POS:new THREE.Vector3
 if(typeof renderer!=='undefined'){
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
 renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.type=THREE.PCFShadowMap;
 }
 if(typeof scene!=='undefined'){
 scene.traverse(o=>{
 if(o.isDirectionalLight&&o.castShadow){
-o.shadow.mapSize.set(2048,2048);
+o.shadow.mapSize.set(1024,1024);
 o.shadow.bias=-0.00035;
 o.shadow.normalBias=0.025;
 if(o.shadow.camera){Object.assign(o.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:1,far:140});o.shadow.camera.updateProjectionMatrix();}
 }else if((o.isSpotLight||o.isPointLight)&&o.castShadow){
-o.shadow.mapSize.set(1024,1024);
+o.shadow.mapSize.set(512,512);
 o.shadow.bias=-0.0004;
 o.shadow.normalBias=0.02;
 }
