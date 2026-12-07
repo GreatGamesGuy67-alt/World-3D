@@ -812,3 +812,20 @@ html, body {
     padding: 8px 12px;
 }
 .t-btn:active { background: rgba(56, 189, 248, 0.45); }
+/* Custom scrollbar for Photos & Settings */
+#photos-grid::-webkit-scrollbar,
+#app-settings > div::-webkit-scrollbar {
+    width: 4px;
+}
+#photos-grid::-webkit-scrollbar-thumb,
+#app-settings > div::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 99px;
+}
+
+/* Smooth hover/press states for Camera & Photos buttons */
+#app-camera button:active,
+#app-photos button:active,
+#app-settings button:active {
+    transform: scale(0.96);
+}
