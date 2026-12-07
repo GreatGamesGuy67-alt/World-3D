@@ -3,21 +3,23 @@ const _vendingPos=typeof VENDING_POS!=='undefined'?VENDING_POS:new THREE.Vector3
 if(typeof renderer!=='undefined'){
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.25));
 renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate=false;
 renderer.shadowMap.needsUpdate=true;
 }
 if(typeof scene!=='undefined'){
 scene.traverse(o=>{
 if(o.isDirectionalLight&&o.castShadow){
-o.shadow.mapSize.set(1024,1024);
-o.shadow.bias=-0.0005;
-o.shadow.normalBias=0.03;
+o.shadow.mapSize.set(512,512);
+o.shadow.radius=2;
+o.shadow.bias=-0.0007;
+o.shadow.normalBias=0.04;
 if(o.shadow.camera){Object.assign(o.shadow.camera,{left:-44,right:44,top:44,bottom:-44,near:1,far:120});o.shadow.camera.updateProjectionMatrix();}
 }else if((o.isSpotLight||o.isPointLight)&&o.castShadow){
-o.shadow.mapSize.set(512,512);
-o.shadow.bias=-0.0005;
-o.shadow.normalBias=0.025;
+o.shadow.mapSize.set(256,256);
+o.shadow.radius=2;
+o.shadow.bias=-0.0007;
+o.shadow.normalBias=0.03;
 }
 });
 }
@@ -241,13 +243,13 @@ else if(cycleElapsed<1140){currentPhaseName="Night";const t=(cycleElapsed-720)/4
 else{currentPhaseName="Dawn";const t=(cycleElapsed-1140)/60;ang=6.1+t*.18;hrs=4.5+t*1.5;skyTarget.lerpColors(COL_NIGHT,COL_DAWN,t);lightCol.setHex(0xfb923c);sInt=.6;aInt=.3;stars=(1-t)*.9;}
 let fogDensity=.011;if(currentWeather!=='Clear'){skyTarget.lerp(COL_STORM,.78);sInt*=.45;stars*=.1;fogDensity=.015;}if(lightningFlashIntensity>0)skyTarget.lerp(COL_WHITE,Math.min(1,lightningFlashIntensity*.6));
 if(typeof updateSkyAndSunVisuals==='function')updateSkyAndSunVisuals({skyTarget,lightCol,sInt,aInt,stars,ang,isClear:currentWeather==='Clear',fogDensity,playerX:player.position.x,playerZ:player.position.z});
-if(typeof renderer!=='undefined'&&renderer.shadowMap.enabled&&(++shadowRefreshSkip%3===0))renderer.shadowMap.needsUpdate=true;
+if(typeof renderer!=='undefined'&&renderer.shadowMap.enabled&&(++shadowRefreshSkip%4===0))renderer.shadowMap.needsUpdate=true;
 const sec=Math.floor(hrs*3600);if(sec!==lastDisplayedSecond){lastDisplayedSecond=sec;const h24=Math.floor(hrs),m=Math.floor((hrs-h24)*60),tStr=`${String(h24%12||12).padStart(2,'0')}:${String(m).padStart(2,'0')} ${h24>=12?'PM':'AM'}`;if(dom.phoneTopTime)dom.phoneTopTime.textContent=tStr;if(dom.appClockTime)dom.appClockTime.textContent=tStr;}
 if(currentPhaseName!==lastPhaseName){lastPhaseName=currentPhaseName;if(dom.appClockPhase)dom.appClockPhase.textContent=`Day ${currentDayNumber} • ${currentPhaseName}`;renderWeatherUI();}
 }
-const flashLight=new THREE.SpotLight(0xfff9db,0,45,Math.PI/5.5,.35,2),flashTarget=new THREE.Object3D();flashLight.castShadow=false;flashLight.position.set(.25,-.2,-.2);flashTarget.position.set(0,0,-10);flashLight.target=flashTarget;camera.add(flashLight,flashTarget);scene.add(camera);
+const flashLight=new THREE.SpotLight(0xfff9db,2.8,45,Math.PI/5.5,.35,2),flashTarget=new THREE.Object3D();flashLight.castShadow=false;flashLight.position.set(.25,-.2,-.2);flashTarget.position.set(0,0,-10);flashLight.target=flashTarget;scene.add(camera);
 function selectHotbarSlot(i){if(i>=0&&i<HOTBAR_SIZE){selectedSlot=i;togglePhone(getHeldItem()?.type==='phone');renderHotbarUI();}}
-function toggleFlashlight(){flashlightOn=!flashlightOn;flashLight.intensity=flashlightOn?2.8:0;renderHotbarUI();}
+function toggleFlashlight(){flashlightOn=!flashlightOn;if(flashlightOn)camera.add(flashLight,flashTarget);else camera.remove(flashLight,flashTarget);renderHotbarUI();}
 function togglePhone(f){phoneOpen=typeof f==='boolean'?f:!phoneOpen;if(phoneOpen&&vendingOpen)closeVendingModal();if(dom.phoneModal)dom.phoneModal.style.display=phoneOpen?'flex':'none';if(phoneOpen)applyPhoneSettingsUI();renderHotbarUI();}
 function activateHeldItem(){const held=getHeldItem();if(!held)return;({flashlight:toggleFlashlight,phone:togglePhone,medkit:useMedkit,bandaid:useBandaid,spite:useSpite,water:useWaterBottle,bignac:useBigNac,chips:useChips,pregtest:usePregnancyTest,card:()=>{togglePhone(true);window.openApp('wallet');}})[held.type]?.();}
 slots.forEach((el,idx)=>{const busy=()=>carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead;el.addEventListener('mousedown',e=>{if(e.button===0&&!busy()){e.stopPropagation();beginHotbarDrag(idx,e.clientX,e.clientY);}});el.addEventListener('touchstart',e=>{if(!busy()&&e.touches.length)beginHotbarDrag(idx,e.touches[0].clientX,e.touches[0].clientY);},{passive:true});el.addEventListener('click',()=>{if(suppressSlotClick){suppressSlotClick=false;return;}if(!busy())selectedSlot===idx?activateHeldItem():selectHotbarSlot(idx);});});
