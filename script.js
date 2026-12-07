@@ -1,21 +1,23 @@
 const _vendingPos=typeof VENDING_POS!=='undefined'?VENDING_POS:new THREE.Vector3(-6.4,.14,-6.5),_gravePos=typeof GRAVE_POS!=='undefined'?GRAVE_POS:new THREE.Vector3(35.5,0,35.5),_cellTowerPos=typeof CELL_TOWER_POS!=='undefined'?CELL_TOWER_POS:new THREE.Vector3(34,0,-28),_trashCans=typeof TRASH_CANS!=='undefined'?TRASH_CANS:[],_halfBorder=typeof HALF_BORDER!=='undefined'?HALF_BORDER:40,_crosswalkZ=typeof CROSSWALK_Z!=='undefined'?CROSSWALK_Z:[-18,18],_crosswalkHalfDepth=typeof CROSSWALK_HALF_DEPTH!=='undefined'?CROSSWALK_HALF_DEPTH:2.2,TRANSFORMER_POS=new THREE.Vector3(7.61,5.85,-22),TOWER_ROD_RADIUS=14,$=id=>document.getElementById(id),G=()=>new THREE.Group(),M=(g,m,p,s,r)=>{const o=new THREE.Mesh(g,m);if(p)o.position.set(...p);if(s)o.scale.set(...s);if(r)o.rotation.set(...r);return o;};
 (function initRendererAndShadowQuality(){
 if(typeof renderer!=='undefined'){
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.25));
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate=false;
+renderer.shadowMap.needsUpdate=true;
 }
 if(typeof scene!=='undefined'){
 scene.traverse(o=>{
 if(o.isDirectionalLight&&o.castShadow){
 o.shadow.mapSize.set(1024,1024);
-o.shadow.bias=-0.00035;
-o.shadow.normalBias=0.025;
-if(o.shadow.camera){Object.assign(o.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:1,far:140});o.shadow.camera.updateProjectionMatrix();}
+o.shadow.bias=-0.0005;
+o.shadow.normalBias=0.03;
+if(o.shadow.camera){Object.assign(o.shadow.camera,{left:-44,right:44,top:44,bottom:-44,near:1,far:120});o.shadow.camera.updateProjectionMatrix();}
 }else if((o.isSpotLight||o.isPointLight)&&o.castShadow){
 o.shadow.mapSize.set(512,512);
-o.shadow.bias=-0.0004;
-o.shadow.normalBias=0.02;
+o.shadow.bias=-0.0005;
+o.shadow.normalBias=0.025;
 }
 });
 }
@@ -229,6 +231,7 @@ function renderWalletUI(){if(!dom.walletBalanceText||!dom.walletTxList)return;do
 function addWalletTransaction(amount,reason){player.balance=Math.max(0,Math.round((player.balance+amount)*100)/100);walletTransactions.unshift({reason,amount});if(walletTransactions.length>25)walletTransactions.pop();renderWalletUI();}
 const COL_DAY=new THREE.Color(0x7dd3fc),COL_DUSK=new THREE.Color(0xf97316),COL_NIGHT=new THREE.Color(0x060b19),COL_DAWN=new THREE.Color(0xfb7185),COL_STORM=new THREE.Color(0x1e293b),COL_WHITE=new THREE.Color(0xffffff),skyTarget=new THREE.Color(),lightCol=new THREE.Color();
 function renderWeatherUI(){if(!dom.weatherTemp)return;const temp=(currentPhaseName==='Day'?74:(currentPhaseName==='Night'?54:62))-(currentWeather==='Rain'?7:(currentWeather==='Thunder'?11:0)),icons={Clear:'☀️',Rain:'🌧️',Thunder:'⛈️'};dom.weatherTemp.textContent=`${temp}°F`;dom.weatherIcon.textContent=currentWeather==='Clear'?(currentPhaseName==='Night'?'🌙':'☀️'):icons[currentWeather];dom.weatherDesc.textContent=currentWeather==='Clear'?'Clear Sky':(currentWeather==='Rain'?'Steady Rain':'Thunderstorm');dom.weatherSky.textContent=currentWeather==='Clear'?'Clear':'Overcast';dom.weatherWind.textContent=currentWeather==='Thunder'?'24 mph NNW':'8 mph W';dom.forecastList.innerHTML=sevenDayForecast.map((e,i)=>`<div class="forecast-row"><span style="color:#e2e8f0;width:74px;">${i===0?'Today':`${WEEK_DAYS[(currentDayNumber+i)%7]} (D${currentDayNumber+i})`}</span><span>${icons[e.weather]} ${e.weather}</span><span style="font-weight:600;color:#38bdf8">${e.high}° / <span style="color:#94a3b8">${e.low}°</span></span></div>`).join('');}
+let shadowRefreshSkip=0;
 function updateDayNightCycle(dt){
 if((cycleElapsed+=dt)>=TOTAL_CYCLE){cycleElapsed%=TOTAL_CYCLE;currentDayNumber++;sevenDayForecast.shift();const w=genWeather(),high=w==='Clear'?75:63;sevenDayForecast.push({weather:w,high,low:high-16});currentWeather=sevenDayForecast[0].weather;if(typeof setRainVisible==='function')setRainVisible(currentWeather!=='Clear');renderWeatherUI();}
 let ang=0,sInt=1.15,aInt=.5,hrs=6,stars=0;
@@ -238,10 +241,11 @@ else if(cycleElapsed<1140){currentPhaseName="Night";const t=(cycleElapsed-720)/4
 else{currentPhaseName="Dawn";const t=(cycleElapsed-1140)/60;ang=6.1+t*.18;hrs=4.5+t*1.5;skyTarget.lerpColors(COL_NIGHT,COL_DAWN,t);lightCol.setHex(0xfb923c);sInt=.6;aInt=.3;stars=(1-t)*.9;}
 let fogDensity=.011;if(currentWeather!=='Clear'){skyTarget.lerp(COL_STORM,.78);sInt*=.45;stars*=.1;fogDensity=.015;}if(lightningFlashIntensity>0)skyTarget.lerp(COL_WHITE,Math.min(1,lightningFlashIntensity*.6));
 if(typeof updateSkyAndSunVisuals==='function')updateSkyAndSunVisuals({skyTarget,lightCol,sInt,aInt,stars,ang,isClear:currentWeather==='Clear',fogDensity,playerX:player.position.x,playerZ:player.position.z});
+if(typeof renderer!=='undefined'&&renderer.shadowMap.enabled&&(++shadowRefreshSkip%3===0))renderer.shadowMap.needsUpdate=true;
 const sec=Math.floor(hrs*3600);if(sec!==lastDisplayedSecond){lastDisplayedSecond=sec;const h24=Math.floor(hrs),m=Math.floor((hrs-h24)*60),tStr=`${String(h24%12||12).padStart(2,'0')}:${String(m).padStart(2,'0')} ${h24>=12?'PM':'AM'}`;if(dom.phoneTopTime)dom.phoneTopTime.textContent=tStr;if(dom.appClockTime)dom.appClockTime.textContent=tStr;}
 if(currentPhaseName!==lastPhaseName){lastPhaseName=currentPhaseName;if(dom.appClockPhase)dom.appClockPhase.textContent=`Day ${currentDayNumber} • ${currentPhaseName}`;renderWeatherUI();}
 }
-const flashLight=new THREE.SpotLight(0xfff9db,0,55,Math.PI/5.5,.35,1.1),flashTarget=new THREE.Object3D();flashLight.position.set(.25,-.2,-.2);flashTarget.position.set(0,0,-10);flashLight.target=flashTarget;camera.add(flashLight,flashTarget);scene.add(camera);
+const flashLight=new THREE.SpotLight(0xfff9db,0,45,Math.PI/5.5,.35,2),flashTarget=new THREE.Object3D();flashLight.castShadow=false;flashLight.position.set(.25,-.2,-.2);flashTarget.position.set(0,0,-10);flashLight.target=flashTarget;camera.add(flashLight,flashTarget);scene.add(camera);
 function selectHotbarSlot(i){if(i>=0&&i<HOTBAR_SIZE){selectedSlot=i;togglePhone(getHeldItem()?.type==='phone');renderHotbarUI();}}
 function toggleFlashlight(){flashlightOn=!flashlightOn;flashLight.intensity=flashlightOn?2.8:0;renderHotbarUI();}
 function togglePhone(f){phoneOpen=typeof f==='boolean'?f:!phoneOpen;if(phoneOpen&&vendingOpen)closeVendingModal();if(dom.phoneModal)dom.phoneModal.style.display=phoneOpen?'flex':'none';if(phoneOpen)applyPhoneSettingsUI();renderHotbarUI();}
@@ -299,7 +303,7 @@ canvas.addEventListener('mousedown',e=>{if(!carEvent.active&&!rebirthAnim.active
 window.addEventListener('mouseup',()=>isDragging=false);
 window.addEventListener('mousemove',e=>{if(!isDragging||carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead||vendingOpen)return;player.yaw-=(e.clientX-prevMouse.x)*.004;player.pitch=THREE.MathUtils.clamp(player.pitch-(e.clientY-prevMouse.y)*.004,-Math.PI/2.1,Math.PI/2.1);prevMouse={x:e.clientX,y:e.clientY};});
 document.querySelectorAll('.t-btn').forEach(btn=>{const code=btn.getAttribute('data-key');btn.addEventListener('touchstart',e=>{e.preventDefault();if(carEvent.active){if(code==='Space')mashQTE();return;}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[code]=true;if(code==='KeyC'&&!vendingOpen)player.isCrouching=!player.isCrouching;if(code==='Space')tryJump();if(code==='KeyE')handleInteract();});btn.addEventListener('touchend',e=>{e.preventDefault();keys[code]=false;});});
-window.addEventListener('resize',()=>{camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));renderer.setSize(window.innerWidth,window.innerHeight);});
+window.addEventListener('resize',()=>{camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.25));renderer.setSize(window.innerWidth,window.innerHeight);});
 function resolveWorldCollisions(){const r=player.radius,rSq=r*r,feetY=player.position.y-player.currentHeight;let highest=(Math.abs(player.position.x)>=4.5&&Math.abs(player.position.x)<=6.9)?.14:0;if(typeof colliders!=='undefined'){for(let i=0;i<colliders.length;i++){const b=colliders[i];if(player.position.x+r<b.minX||player.position.x-r>b.maxX||player.position.z+r<b.minZ||player.position.z-r>b.maxZ)continue;const cx=THREE.MathUtils.clamp(player.position.x,b.minX,b.maxX),cz=THREE.MathUtils.clamp(player.position.z,b.minZ,b.maxZ),dx=player.position.x-cx,dz=player.position.z-cz,dSq=dx*dx+dz*dz;if(dSq<rSq){if(feetY>=b.maxY-.25&&player.velocity.y<=0)highest=Math.max(highest,b.maxY);else if(feetY<b.maxY-.25){const dist=Math.sqrt(dSq);if(dist>.0001){player.position.x+=(dx/dist)*(r-dist);player.position.z+=(dz/dist)*(r-dist);}else player.position.z+=r;}}}}player.groundY=highest;}
 const clock=new THREE.Clock(),MAX_BOUND=_halfBorder-.6,origCamPos=new THREE.Vector3(),origCamRot=new THREE.Euler();
 function animate(){
