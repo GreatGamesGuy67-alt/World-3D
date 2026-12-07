@@ -243,17 +243,19 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
     rig.armBandaidWrap.visible = player.activeBandaidTimer > 0;
 
     const isCutscene = carEvent.active || rebirthAnim.active || lightningAnim.active;
-    const targetBodyLayer = (isCrouching && !isCutscene) ? 1 : 0;
+    const isSelfieActive = phoneOpen && cameraSelfieMode && $('app-camera')?.style.display === 'flex';
+    const showHead = isCutscene || isSelfieActive;
+    const targetBodyLayer = (isCrouching && !showHead) ? 1 : 0;
 
-    if (isCutscene !== lastHeadVisible) {
-        lastHeadVisible = isCutscene;
-        rig.headGroup.visible = isCutscene;
-        setLayerRec(rig.headGroup, isCutscene ? 0 : 1);
+    if (showHead !== lastHeadVisible) {
+        lastHeadVisible = showHead;
+        rig.headGroup.visible = showHead;
+        setLayerRec(rig.headGroup, showHead ? 0 : 1);
     }
     if (targetBodyLayer !== lastBodyLayer) {
         lastBodyLayer = targetBodyLayer;
         setLayerRec(rig.pelvis, targetBodyLayer);
-        setLayerRec(rig.headGroup, isCutscene ? 0 : 1);
+        setLayerRec(rig.headGroup, showHead ? 0 : 1);
         setLayerRec(rig.rightArm.shoulder, 0);
         if (bandaidApplyAnim.active) setLayerRec(rig.leftArm.shoulder, 0);
     }
@@ -342,6 +344,8 @@ function updatePlayerRigAnimation(dt, horizSpeed, isRunning, isCrouching, isGrou
         lShldrX = 1.05 * pulse + player.pitch * 0.6; lElbowX = 1.25 * pulse; lShldrZ = -0.35 * pulse;
         rShldrX = 1.15 * pulse + player.pitch * 0.6; rElbowX = 1.35 * pulse; rShldrZ = 0.45 * pulse;
         if (bt >= 1) { bandaidApplyAnim.active = false; lastBodyLayer = -1; }
+    } else if (!isCutscene && isSelfieActive) {
+        rShldrX = 1.45; rElbowX = 0.35; rShldrZ = 0.18;
     } else if (!isCutscene && heldType) {
         if (heldType === 'phone' || heldType === 'card' || heldType === 'pregtest') {
             rShldrX = 0.85 + player.pitch * 0.45; rElbowX = 0.95;
@@ -410,8 +414,12 @@ function showStatusToast(msg, borderColor = '#38bdf8') {
 const SETTINGS_KEY = 'sandbox3d_phone_settings_v1';
 const PHOTOS_KEY = 'sandbox3d_phone_photos_v1';
 const PHONE_MAX_BYTES = 128 * 1024;
+const CAMERA_RES_MODES = {
+    HD: { w: 256, h: 144, badge: '256×144 • HD', q: 0.42 },
+    '4K': { w: 854, h: 480, badge: '854×480 • 4K', q: 0.55 }
+};
 let phoneSettings = { brightness: 100, sound: true };
-let savedPhotos = [], pendingPhotoCapture = false, cameraFlashOn = false, activePhotoIdx = -1;
+let savedPhotos = [], pendingPhotoCapture = false, cameraFlashOn = false, cameraSelfieMode = false, cameraResMode = 'HD', activePhotoIdx = -1;
 
 try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY));
@@ -438,7 +446,7 @@ function playPhoneTone(freq = 880, dur = 0.08, type = 'sine', vol = 0.14) {
         osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
         gn.gain.setValueAtTime(vol, audioCtx.currentTime);
         gn.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
-        osc.connect(gn); gn.connect(audioCtx.destination);
+        osc.connect(gn); gn.connect(ctx.destination);
         osc.start(); osc.stop(audioCtx.currentTime + dur);
     } catch (e) {}
 }
@@ -815,16 +823,18 @@ const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
     dom.walletTxList = $('wallet-tx-list');
 
     makeView('camera', `
-        <div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">144p Cam</span><span id="cam-storage-mini" style="font-size:10px;color:#38bdf8;font-weight:700;"></span></div>
+        <div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span id="cam-app-title" style="font-weight:700;font-size:13px;">HD Cam</span><span id="cam-storage-mini" style="font-size:10px;color:#38bdf8;font-weight:700;"></span></div>
         <div style="flex:1;position:relative;border-radius:12px;overflow:hidden;border:1px solid rgba(148,163,184,0.28);background:#020617;display:flex;align-items:center;justify-content:center;">
-            <img id="cam-live-preview" alt="144p Viewfinder" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">
-            <div style="position:absolute;top:6px;left:6px;background:rgba(2,6,23,0.75);color:#facc15;font-size:9px;font-weight:800;padding:2px 6px;border-radius:5px;">256×144 • 144p</div>
+            <img id="cam-live-preview" alt="Camera Viewfinder" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">
+            <div id="cam-res-badge" style="position:absolute;top:6px;left:6px;background:rgba(2,6,23,0.75);color:#facc15;font-size:9px;font-weight:800;padding:2px 6px;border-radius:5px;">256×144 • HD</div>
+            <button id="cam-res-btn" type="button" onclick="toggleCameraRes()" style="position:absolute;top:6px;right:6px;background:rgba(2,6,23,0.82);color:#38bdf8;border:1px solid rgba(56,189,248,0.45);border-radius:5px;padding:2px 7px;font-size:9px;font-weight:800;cursor:pointer;">HD</button>
             <div id="cam-last-thumb" onclick="openApp('photos')" title="Open Photos" style="display:none;position:absolute;bottom:6px;right:6px;width:44px;height:28px;border-radius:5px;border:1.5px solid #fff;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.6);"></div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;">
-            <button id="cam-flash-btn" type="button" onclick="toggleCameraFlash()" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 10px;font-size:11px;font-weight:700;cursor:pointer;">⚡ Off</button>
-            <button type="button" onclick="take144pPhoto()" style="flex:1;background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#fff;border:none;border-radius:9px;padding:9px;font-size:12px;font-weight:800;cursor:pointer;">📸 Snap 144p</button>
-            <button type="button" onclick="openApp('photos')" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 10px;font-size:11px;font-weight:700;cursor:pointer;">🖼️</button>
+        <div style="display:flex;gap:5px;align-items:center;">
+            <button id="cam-flash-btn" type="button" onclick="toggleCameraFlash()" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 8px;font-size:11px;font-weight:700;cursor:pointer;">⚡</button>
+            <button id="cam-flip-btn" type="button" onclick="toggleCameraFlip()" title="Flip Camera (Selfie)" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 8px;font-size:11px;font-weight:700;cursor:pointer;">🔄</button>
+            <button id="cam-snap-btn" type="button" onclick="take144pPhoto()" style="flex:1;background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#fff;border:none;border-radius:9px;padding:9px 6px;font-size:12px;font-weight:800;cursor:pointer;">📸 Snap HD</button>
+            <button type="button" onclick="openApp('photos')" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 8px;font-size:11px;font-weight:700;cursor:pointer;">🖼️</button>
         </div>
     `);
 
@@ -832,7 +842,7 @@ const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
         <div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">Photos</span><span id="photos-count-text" style="font-size:11px;color:#94a3b8;font-weight:700;">0</span></div>
         <div id="photos-grid" style="flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(2,1fr);gap:7px;align-content:start;padding-right:2px;"></div>
         <div id="photo-viewer" style="display:none;flex:1;flex-direction:column;gap:7px;background:rgba(15,23,42,0.92);border-radius:12px;padding:8px;">
-            <img id="photo-viewer-img" alt="Saved 144p Photo" style="width:100%;height:140px;object-fit:contain;background:#020617;border-radius:8px;image-rendering:pixelated;">
+            <img id="photo-viewer-img" alt="Saved Photo" style="width:100%;height:140px;object-fit:contain;background:#020617;border-radius:8px;image-rendering:pixelated;">
             <div id="photo-viewer-meta" style="font-size:10px;color:#cbd5e1;text-align:center;"></div>
             <div style="display:flex;gap:6px;">
                 <button type="button" onclick="closePhotoViewer()" style="flex:1;background:#334155;color:#fff;border:none;border-radius:8px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">Back</button>
@@ -876,6 +886,26 @@ const lowResCtx = lowResCanvas.getContext('2d');
 lowResCtx.imageSmoothingEnabled = false;
 let viewfinderFrameSkip = 0;
 
+function syncCameraCanvasSize() {
+    const cfg = CAMERA_RES_MODES[cameraResMode];
+    if (lowResCanvas.width !== cfg.w || lowResCanvas.height !== cfg.h) {
+        lowResCanvas.width = cfg.w;
+        lowResCanvas.height = cfg.h;
+        lowResCtx.imageSmoothingEnabled = false;
+    }
+    return cfg;
+}
+
+function drawViewfinderToLowRes(cfg) {
+    lowResCtx.save();
+    if (cameraSelfieMode) {
+        lowResCtx.translate(cfg.w, 0);
+        lowResCtx.scale(-1, 1);
+    }
+    lowResCtx.drawImage(canvas, 0, 0, cfg.w, cfg.h);
+    lowResCtx.restore();
+}
+
 function getPhoneStorageStats() {
     const usedBytes = new Blob([localStorage.getItem(PHOTOS_KEY) || '[]', localStorage.getItem(SETTINGS_KEY) || '{}']).size;
     const leftBytes = Math.max(0, PHONE_MAX_BYTES - usedBytes);
@@ -910,25 +940,58 @@ window.toggleCameraFlash = () => {
     cameraFlashOn = !cameraFlashOn;
     const btn = $('cam-flash-btn');
     if (btn) {
-        btn.textContent = cameraFlashOn ? '⚡ On' : '⚡ Off';
         btn.style.borderColor = cameraFlashOn ? '#facc15' : 'rgba(148,163,184,0.3)';
         btn.style.color = cameraFlashOn ? '#fde047' : '#e2e8f0';
     }
 };
 
+window.toggleCameraFlip = () => {
+    cameraSelfieMode = !cameraSelfieMode;
+    const btn = $('cam-flip-btn');
+    if (btn) {
+        btn.style.borderColor = cameraSelfieMode ? '#38bdf8' : 'rgba(148,163,184,0.3)';
+        btn.style.color = cameraSelfieMode ? '#38bdf8' : '#e2e8f0';
+    }
+    playPhoneTone(660, 0.06, 'sine', 0.1);
+};
+
+window.toggleCameraRes = () => {
+    cameraResMode = cameraResMode === 'HD' ? '4K' : 'HD';
+    const cfg = syncCameraCanvasSize();
+    if ($('cam-app-title')) $('cam-app-title').textContent = `${cameraResMode} Cam`;
+    if ($('cam-res-badge')) $('cam-res-badge').textContent = cfg.badge;
+    if ($('cam-res-btn')) {
+        $('cam-res-btn').textContent = cameraResMode;
+        $('cam-res-btn').style.color = cameraResMode === '4K' ? '#facc15' : '#38bdf8';
+        $('cam-res-btn').style.borderColor = cameraResMode === '4K' ? 'rgba(250,204,21,0.55)' : 'rgba(56,189,248,0.45)';
+    }
+    if ($('cam-snap-btn')) $('cam-snap-btn').textContent = `📸 Snap ${cameraResMode}`;
+    playPhoneTone(880, 0.06, 'sine', 0.1);
+};
+
 window.take144pPhoto = () => {
-    if (getPhoneStorageStats().leftBytes < 2500) return showStatusToast('Not enough phone storage left!', '#ef4444');
+    const minBytes = cameraResMode === '4K' ? 14000 : 2500;
+    if (getPhoneStorageStats().leftBytes < minBytes) return showStatusToast('Not enough phone storage left!', '#ef4444');
     pendingPhotoCapture = true;
 };
 
 function capture144pFrame() {
-    lowResCtx.drawImage(canvas, 0, 0, 256, 144);
+    const cfg = syncCameraCanvasSize();
+    drawViewfinderToLowRes(cfg);
     if (cameraFlashOn) {
         lowResCtx.fillStyle = 'rgba(255,255,255,0.28)';
-        lowResCtx.fillRect(0, 0, 256, 144);
+        lowResCtx.fillRect(0, 0, cfg.w, cfg.h);
     }
-    const dataUrl = lowResCanvas.toDataURL('image/jpeg', 0.42);
-    const entry = { dataUrl, day: currentDayNumber, time: dom.phoneTopTime?.textContent || '08:00 AM', weather: currentWeather };
+    const dataUrl = lowResCanvas.toDataURL('image/jpeg', cfg.q);
+    const entry = {
+        dataUrl,
+        day: currentDayNumber,
+        time: dom.phoneTopTime?.textContent || '08:00 AM',
+        weather: currentWeather,
+        resLabel: cameraResMode,
+        dims: `${cfg.w}×${cfg.h}`,
+        selfie: cameraSelfieMode
+    };
     savedPhotos.unshift(entry);
     if (!savePhotos()) { savedPhotos.shift(); return; }
     playPhoneTone(1046, 0.07, 'triangle', 0.16);
@@ -936,7 +999,7 @@ function capture144pFrame() {
     renderPhotosUI();
     const thumb = $('cam-last-thumb');
     if (thumb) { thumb.style.display = 'block'; thumb.innerHTML = `<img src="${dataUrl}" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">`; }
-    showStatusToast('📸 Saved 144p photo!', '#38bdf8');
+    showStatusToast(`📸 Saved ${cameraResMode}${cameraSelfieMode ? ' selfie' : ' photo'}!`, '#38bdf8');
 }
 
 function renderPhotosUI() {
@@ -944,13 +1007,13 @@ function renderPhotosUI() {
     if (countEl) countEl.textContent = `${savedPhotos.length}`;
     if (!grid) return;
     if (!savedPhotos.length) {
-        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;font-size:11px;padding:28px 8px;">No 144p photos saved.<br>Open <b>Camera</b> to take one!</div>`;
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;font-size:11px;padding:28px 8px;">No photos saved.<br>Open <b>Camera</b> to take one!</div>`;
         return;
     }
     grid.innerHTML = savedPhotos.map((p, i) => `
         <div onclick="openPhotoViewer(${i})" style="background:rgba(30,41,59,0.85);border:1px solid rgba(148,163,184,0.22);border-radius:9px;overflow:hidden;cursor:pointer;">
             <img src="${p.dataUrl}" alt="Photo ${i + 1}" style="width:100%;height:64px;object-fit:cover;display:block;image-rendering:pixelated;">
-            <div style="padding:3px 6px;font-size:9px;color:#cbd5e1;display:flex;justify-content:space-between;"><span>D${p.day}</span><span>${p.time}</span></div>
+            <div style="padding:3px 6px;font-size:9px;color:#cbd5e1;display:flex;justify-content:space-between;"><span>D${p.day} • ${p.resLabel || 'HD'}</span><span>${p.time}</span></div>
         </div>
     `).join('');
 }
@@ -962,7 +1025,7 @@ window.openPhotoViewer = idx => {
     if ($('photos-grid')) $('photos-grid').style.display = 'none';
     if ($('photo-viewer')) $('photo-viewer').style.display = 'flex';
     if ($('photo-viewer-img')) $('photo-viewer-img').src = p.dataUrl;
-    if ($('photo-viewer-meta')) $('photo-viewer-meta').textContent = `Day ${p.day} • ${p.time} • ${p.weather} (256×144)`;
+    if ($('photo-viewer-meta')) $('photo-viewer-meta').textContent = `Day ${p.day} • ${p.time} • ${p.weather} (${p.dims || '256×144'} ${p.resLabel || 'HD'}${p.selfie ? ' Selfie' : ''})`;
 };
 
 window.closePhotoViewer = () => {
@@ -1662,13 +1725,40 @@ function animate() {
     if (typeof updateClouds === 'function') updateClouds(dt, currentWeather === 'Thunder' ? 3.2 : (currentWeather === 'Rain' ? 2.0 : 1.0));
     renderer.render(scene, camera);
 
-    if (pendingPhotoCapture) {
-        pendingPhotoCapture = false;
-        capture144pFrame();
-    } else if (phoneOpen && $('app-camera')?.style.display === 'flex' && (++viewfinderFrameSkip % 4 === 0)) {
-        lowResCtx.drawImage(canvas, 0, 0, 256, 144);
-        const pv = $('cam-live-preview');
-        if (pv) pv.src = lowResCanvas.toDataURL('image/jpeg', 0.35);
+    const isCameraViewOpen = phoneOpen && $('app-camera')?.style.display === 'flex';
+    const shouldUpdateViewfinder = isCameraViewOpen && (++viewfinderFrameSkip % 4 === 0);
+
+    if (pendingPhotoCapture || shouldUpdateViewfinder) {
+        const cfg = syncCameraCanvasSize();
+        if (cameraSelfieMode) {
+            const origPos = camera.position.clone();
+            const origRot = camera.rotation.clone();
+            const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
+            const rightX = cosY, rightZ = -sinY;
+            camera.position.set(
+                player.position.x - sinY * 0.85 + rightX * 0.28,
+                player.position.y - 0.05,
+                player.position.z - cosY * 0.85 + rightZ * 0.28
+            );
+            camera.lookAt(player.position.x, player.position.y - 0.12, player.position.z);
+            renderer.render(scene, camera);
+            if (pendingPhotoCapture) { pendingPhotoCapture = false; capture144pFrame(); }
+            if (shouldUpdateViewfinder) {
+                drawViewfinderToLowRes(cfg);
+                const pv = $('cam-live-preview');
+                if (pv) pv.src = lowResCanvas.toDataURL('image/jpeg', 0.35);
+            }
+            camera.position.copy(origPos);
+            camera.rotation.copy(origRot);
+            renderer.render(scene, camera);
+        } else {
+            if (pendingPhotoCapture) { pendingPhotoCapture = false; capture144pFrame(); }
+            if (shouldUpdateViewfinder) {
+                drawViewfinderToLowRes(cfg);
+                const pv = $('cam-live-preview');
+                if (pv) pv.src = lowResCanvas.toDataURL('image/jpeg', 0.35);
+            }
+        }
     }
 }
 
