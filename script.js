@@ -305,14 +305,14 @@ window.addEventListener('mousemove',e=>{if(!isDragging||carEvent.active||rebirth
 document.querySelectorAll('.t-btn').forEach(btn=>{const code=btn.getAttribute('data-key');btn.addEventListener('touchstart',e=>{e.preventDefault();if(carEvent.active){if(code==='Space')mashQTE();return;}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[code]=true;if(code==='KeyC'&&!vendingOpen)player.isCrouching=!player.isCrouching;if(code==='Space')tryJump();if(code==='KeyE')handleInteract();});btn.addEventListener('touchend',e=>{e.preventDefault();keys[code]=false;});});
 window.addEventListener('resize',()=>{camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.25));renderer.setSize(window.innerWidth,window.innerHeight);});
 function resolveWorldCollisions(){const r=player.radius,rSq=r*r,feetY=player.position.y-player.currentHeight;let highest=(Math.abs(player.position.x)>=4.5&&Math.abs(player.position.x)<=6.9)?.14:0;if(typeof colliders!=='undefined'){for(let i=0;i<colliders.length;i++){const b=colliders[i];if(player.position.x+r<b.minX||player.position.x-r>b.maxX||player.position.z+r<b.minZ||player.position.z-r>b.maxZ)continue;const cx=THREE.MathUtils.clamp(player.position.x,b.minX,b.maxX),cz=THREE.MathUtils.clamp(player.position.z,b.minZ,b.maxZ),dx=player.position.x-cx,dz=player.position.z-cz,dSq=dx*dx+dz*dz;if(dSq<rSq){if(feetY>=b.maxY-.25&&player.velocity.y<=0)highest=Math.max(highest,b.maxY);else if(feetY<b.maxY-.25){const dist=Math.sqrt(dSq);if(dist>.0001){player.position.x+=(dx/dist)*(r-dist);player.position.z+=(dz/dist)*(r-dist);}else player.position.z+=r;}}}}player.groundY=highest;}
-const clock=new THREE.Clock(),MAX_BOUND=_halfBorder-.6,origCamPos=new THREE.Vector3(),origCamRot=new THREE.Euler();
+const clock=new THREE.Clock(),MAX_BOUND=_halfBorder-.6,origCamPos=new THREE.Vector3(),origCamRot=new THREE.Euler(),bobState={phase:0,weight:0};
 function animate(){
 requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.1);
 updateWeatherEffects(dt);updateMaintenanceSystem(dt);updateDayNightCycle(dt);updateVitalsAndProps(dt);updateCarEvent(dt);updateRebirthAnimation(dt);updateLightningAnimation(dt);if(typeof updateDirtClods==='function')updateDirtClods(dt);
 let horizSpeed=0,isRunning=false;
 if(!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){
 if(keys['ArrowLeft'])player.yaw+=2*dt;if(keys['ArrowRight'])player.yaw-=2*dt;if(keys['ArrowUp'])player.pitch+=2*dt;if(keys['ArrowDown'])player.pitch-=2*dt;
-player.pitch=THREE.MathUtils.clamp(player.pitch,-Math.PI/2.1,Math.PI/2.1);camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;
+player.pitch=THREE.MathUtils.clamp(player.pitch,-Math.PI/2.1,Math.PI/2.1);
 const wantsRun=!!(keys['ShiftLeft']||keys['ShiftRight'])&&!player.isCrouching,sinY=Math.sin(player.yaw),cosY=Math.cos(player.yaw);forwardVec.set(-sinY,0,-cosY);rightVec.set(cosY,0,-sinY);moveDirVec.set(0,0,0);
 if(keys['KeyW'])moveDirVec.add(forwardVec);if(keys['KeyS'])moveDirVec.sub(forwardVec);if(keys['KeyD'])moveDirVec.add(rightVec);if(keys['KeyA'])moveDirVec.sub(rightVec);
 const isMoving=moveDirVec.lengthSq()>0;isRunning=wantsRun&&isMoving&&player.stamina>1;const moveSpeed=player.isCrouching?4:(isRunning?12.5:7);
@@ -321,7 +321,10 @@ player.position.x=THREE.MathUtils.clamp(player.position.x,-MAX_BOUND,MAX_BOUND);
 player.currentHeight=THREE.MathUtils.lerp(player.currentHeight,player.isCrouching?player.crouchHeight:player.standingHeight,12*dt);player.velocity.y-=20*dt;player.position.y+=player.velocity.y*dt;
 const floor=player.groundY+player.currentHeight;if(player.position.y<=floor){player.position.y=floor;player.velocity.y=0;player.isGrounded=true;}else player.isGrounded=false;
 if(isRunning){player.stamina=Math.max(0,player.stamina-22*dt);player.staminaRegenDelay=.2;}else if(!player.isGrounded)player.staminaRegenDelay=Math.max(player.staminaRegenDelay,.2);else if(!wantsRun){if(player.staminaRegenDelay>0)player.staminaRegenDelay=Math.max(0,player.staminaRegenDelay-dt);else player.stamina=Math.min(player.maxStamina,player.stamina+16*dt);}
-camera.position.set(player.position.x-sinY*.14,player.position.y,player.position.z-cosY*.14);
+const activeBob=isMoving&&player.isGrounded;bobState.weight=THREE.MathUtils.lerp(bobState.weight,activeBob?1:0,Math.min(1,12*dt));if(activeBob)bobState.phase+=dt*(isRunning?14.5:(player.isCrouching?6.5:9));else if(bobState.weight<.02)bobState.phase=0;
+const bobAmp=(isRunning?.075:(player.isCrouching?.022:.042))*bobState.weight,bobY=Math.abs(Math.sin(bobState.phase))*bobAmp,bobSide=Math.cos(bobState.phase)*bobAmp*.65;
+camera.rotation.set(player.pitch+Math.sin(bobState.phase*2)*bobAmp*.12,player.yaw,Math.cos(bobState.phase)*bobAmp*.18,'YXZ');
+camera.position.set(player.position.x-sinY*.14+cosY*bobSide,player.position.y+bobY,player.position.z-cosY*.14-sinY*bobSide);
 }
 updatePlayerRigAnimation(dt,horizSpeed,isRunning,player.isCrouching,player.isGrounded);if(typeof updateClouds==='function')updateClouds(dt,currentWeather==='Thunder'?3.2:(currentWeather==='Rain'?2:1));
 const isCameraViewOpen=phoneOpen&&$('app-camera')?.style.display==='flex',shouldUpdateViewfinder=isCameraViewOpen&&(++viewfinderFrameSkip%6===0);
