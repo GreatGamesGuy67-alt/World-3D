@@ -3,7 +3,9 @@
  * Initializes the Three.js renderer, scene, camera, lighting, terrain, road,
  * crosswalks, sidewalks, background scenery, the Vending Machine (with visible
  * Spite, Water Bottle, Big Nac, Chips, Medkit, Bandaid, and Pregnancy Test props),
- * sidewalk trash cans, dropped used bandaids, the SE corner grave, car mesh,
+ * sidewalk trash cans, dropped used bandaids, the SE corner grave & graveyard
+ * with a concrete-to-dirt transitioning path, roadside electric poles, a distant
+ * cell tower with a sidewalk and underground cable conduit, car mesh,
  * and sky/cloud/rain/lightning visual helpers consumed by script.js.
  */
 
@@ -31,6 +33,7 @@ const CROSSWALK_Z = [-18, 18];
 const CROSSWALK_HALF_DEPTH = 2.2;
 const VENDING_POS = new THREE.Vector3(-5.7, 0.14, -38.5);
 const GRAVE_POS = new THREE.Vector3(35.5, 0, 35.5);
+const CELL_TOWER_POS = new THREE.Vector3(34.0, 0, -28.0);
 const TRASH_CANS = [
     new THREE.Vector3(-6.4, 0, -14),
     new THREE.Vector3(6.4, 0, 0),
@@ -76,7 +79,7 @@ const roadTex = (rep) => createCanvasTex(256, 256, 1, rep, (ctx) => {
     ctx.fillRect(124, 152, 8, 92);
 });
 
-const walkTex = (rep) => createCanvasTex(128, 128, 1, rep, (ctx) => {
+const walkTex = (repX, repY = repX) => createCanvasTex(128, 128, repX, repY, (ctx) => {
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(0, 0, 128, 128);
     ctx.fillStyle = '#94a3b8';
@@ -84,6 +87,16 @@ const walkTex = (rep) => createCanvasTex(128, 128, 1, rep, (ctx) => {
     ctx.fillRect(0, 64, 128, 4);
     ctx.fillRect(0, 0, 5, 128);
     ctx.fillRect(123, 0, 5, 128);
+});
+
+const dirtPathTex = (repX, repY) => createCanvasTex(128, 128, repX, repY, (ctx) => {
+    ctx.fillStyle = '#6b4c35';
+    ctx.fillRect(0, 0, 128, 128);
+    const specks = ['#573d2a', '#7c583e', '#4a3322', '#8c6649', '#3d291a'];
+    for (let i = 0; i < 950; i++) {
+        ctx.fillStyle = specks[i % specks.length];
+        ctx.fillRect(Math.random() * 128, Math.random() * 128, 3, 3);
+    }
 });
 
 // Base Platform & Outer Land
@@ -131,8 +144,8 @@ scene.add(platform, borderLines, outerLand);
         }
     });
 
-    const swM1 = new THREE.MeshStandardMaterial({ map: walkTex(34), roughness: 0.85 });
-    const swM2 = new THREE.MeshStandardMaterial({ map: walkTex(220), roughness: 0.9 });
+    const swM1 = new THREE.MeshStandardMaterial({ map: walkTex(1, 34), roughness: 0.85 });
+    const swM2 = new THREE.MeshStandardMaterial({ map: walkTex(1, 220), roughness: 0.9 });
     [-5.7, 5.7].forEach(ox => {
         const s1 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 80), swM1);
         s1.position.set(ox, 0.07, 0);
@@ -182,6 +195,310 @@ scene.add(platform, borderLines, outerLand);
         lMesh.setMatrixAt(i++, d.matrix);
     }
     scene.add(hMesh, tMesh, lMesh);
+})();
+
+// Electric Poles along East Sidewalk + Underground Conduit & Distant Cell Tower
+(function buildUtilitiesAndCellTower() {
+    const utilityGroup = new THREE.Group();
+    const poleWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.9 });
+    const crossArmMat = new THREE.MeshStandardMaterial({ color: 0x472f1f, roughness: 0.85 });
+    const insulatorMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.2 });
+    const transformerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.6 });
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x0f172a });
+
+    const poleX = 7.25;
+    const poleZs = [-34, -22, -10, 2, 14, 26];
+    const poleHeight = 7.4;
+
+    // Build electric poles along the east edge of the sidewalk
+    poleZs.forEach((pz, idx) => {
+        const pole = new THREE.Group();
+        pole.position.set(poleX, 0, pz);
+
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, poleHeight, 10), poleWoodMat);
+        shaft.position.y = poleHeight / 2;
+        shaft.castShadow = true;
+        shaft.receiveShadow = true;
+
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.14), crossArmMat);
+        arm.position.set(0, poleHeight - 0.55, 0);
+        arm.castShadow = true;
+
+        // 3 Ceramic insulators on cross-arm
+        [-0.85, 0, 0.85].forEach(ix => {
+            const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.18, 8), insulatorMat);
+            ins.position.set(ix, poleHeight - 0.39, 0);
+            pole.add(ins);
+        });
+
+        // Add step-down transformer on the pole at z = -22 (closest to cell tower feed)
+        if (pz === -22) {
+            const txCan = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.72, 12), transformerMat);
+            txCan.position.set(0.32, poleHeight - 1.55, 0);
+            txCan.castShadow = true;
+
+            // Vertical conduit pipe running down the pole into the ground
+            const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, poleHeight - 1.55, 8), transformerMat);
+            conduit.position.set(0.18, (poleHeight - 1.55) / 2, 0.08);
+
+            const junctionBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.22), transformerMat);
+            junctionBox.position.set(0.22, 0.85, 0.1);
+            pole.add(txCan, conduit, junctionBox);
+        }
+
+        pole.add(shaft, arm);
+        utilityGroup.add(pole);
+
+        colliders.push({
+            minX: poleX - 0.22,
+            maxX: poleX + 0.22,
+            minZ: pz - 0.22,
+            maxZ: pz + 0.22,
+            maxY: poleHeight
+        });
+    });
+
+    // Sagging overhead power lines connecting consecutive electric poles
+    const wireOffsetsX = [-0.85, 0, 0.85];
+    for (let i = 0; i < poleZs.length - 1; i++) {
+        const z1 = poleZs[i];
+        const z2 = poleZs[i + 1];
+        wireOffsetsX.forEach(ox => {
+            const pts = [];
+            const segments = 12;
+            for (let s = 0; s <= segments; s++) {
+                const t = s / segments;
+                const sag = Math.sin(t * Math.PI) * 0.48;
+                pts.push(new THREE.Vector3(
+                    poleX + ox,
+                    (poleHeight - 0.32) - sag,
+                    THREE.MathUtils.lerp(z1, z2, t)
+                ));
+            }
+            const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+            utilityGroup.add(new THREE.Line(lineGeo, wireMat));
+        });
+    }
+
+    // Concrete Sidewalk Spur leading ~8 blocks (27m) east from main sidewalk (x=6.9) to Cell Tower (x=34, z=-28)
+    const spurZ = CELL_TOWER_POS.z; // -28
+    const spurStartX = 6.9;
+    const spurEndX = CELL_TOWER_POS.x - 1.8; // 32.2
+    const spurLen = spurEndX - spurStartX; // 25.3m (~8 sidewalk blocks)
+    const spurWalk = new THREE.Mesh(
+        new THREE.BoxGeometry(spurLen, 0.14, 2.0),
+        new THREE.MeshStandardMaterial({ map: walkTex(10, 1), roughness: 0.85 })
+    );
+    spurWalk.position.set(spurStartX + spurLen / 2, 0.07, spurZ);
+    spurWalk.receiveShadow = true;
+    spurWalk.castShadow = true;
+    utilityGroup.add(spurWalk);
+
+    // Underground Wire Path (semi-transparent cutaway trench + glowing cable + surface utility markers)
+    // Runs from electric pole at (7.25, -22) -> underground -> (7.25, -26.6) -> east alongside sidewalk to Cell Tower base
+    const cablePts = [
+        new THREE.Vector3(7.43, 0.85, -21.9),     // Pole junction box
+        new THREE.Vector3(7.43, -0.22, -21.9),    // Drops underground
+        new THREE.Vector3(7.43, -0.22, -26.6),    // Runs south underground to sidewalk edge
+        new THREE.Vector3(CELL_TOWER_POS.x - 1.1, -0.22, -26.6), // Runs east underground beside sidewalk
+        new THREE.Vector3(CELL_TOWER_POS.x - 1.1, 0.45, -26.6)   // Rises up into cell tower utility cabinet
+    ];
+
+    const trenchMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.9,
+        transparent: true,
+        opacity: 0.42
+    });
+    // Trench 1: z = -21.9 to -26.6 at x = 7.43
+    const trenchNS = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 4.9), trenchMat);
+    trenchNS.position.set(7.43, 0.015, -24.25);
+    // Trench 2: x = 7.43 to 32.9 at z = -26.6
+    const trenchEWLen = (CELL_TOWER_POS.x - 1.1) - 7.43;
+    const trenchEW = new THREE.Mesh(new THREE.BoxGeometry(trenchEWLen, 0.04, 0.42), trenchMat);
+    trenchEW.position.set(7.43 + trenchEWLen / 2, 0.015, -26.6);
+    utilityGroup.add(trenchNS, trenchEW);
+
+    // Thick visible underground power cable (orange/copper jacket) inside the cutaway trench
+    const cableCurve = new THREE.CatmullRomCurve3(cablePts, false, 'catmullrom', 0.08);
+    const cableMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(cableCurve, 48, 0.045, 8, false),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x7c2d12, emissiveIntensity: 0.35, roughness: 0.4 })
+    );
+    utilityGroup.add(cableMesh);
+
+    // High-voltage warning marker posts along the underground cable route
+    const markerPostMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+    const markerCapMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 });
+    [11, 18, 25, 31].forEach(mx => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 8), markerPostMat);
+        post.position.set(mx, 0.275, -26.6);
+        post.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.12, 8), markerCapMat);
+        cap.position.set(mx, 0.52, -26.6);
+        utilityGroup.add(post, cap);
+    });
+
+    // Cell Tower Compound at CELL_TOWER_POS (34, 0, -28)
+    const towerGroup = new THREE.Group();
+    towerGroup.position.copy(CELL_TOWER_POS);
+
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.75 });
+    const redSteelMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4, metalness: 0.55 });
+    const fenceMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.7 });
+
+    // Concrete equipment pad
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.16, 4.4), concreteMat);
+    pad.position.y = 0.08;
+    pad.receiveShadow = true;
+    pad.castShadow = true;
+    towerGroup.add(pad);
+
+    // Base Telecom Utility Shelter / Power Box (receives the underground wire)
+    const shelter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 0.85), transformerMat);
+    shelter.position.set(-1.15, 0.83, 1.25);
+    shelter.castShadow = true;
+    shelter.receiveShadow = true;
+    towerGroup.add(shelter);
+
+    // Conduit rising from shelter up into the tower lattice
+    const towerFeed = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), transformerMat);
+    towerFeed.position.set(-0.65, 1.5, 0.65);
+    towerFeed.rotation.z = -0.35;
+    towerFeed.rotation.x = -0.35;
+    towerGroup.add(towerFeed);
+
+    // 3-Legged Tapered Lattice Cell Tower (19m tall)
+    const towerHeight = 19.0;
+    const baseRadius = 1.15;
+    const topRadius = 0.32;
+    const legAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
+
+    legAngles.forEach(ang => {
+        const bx = Math.cos(ang) * baseRadius;
+        const bz = Math.sin(ang) * baseRadius;
+        const tx = Math.cos(ang) * topRadius;
+        const tz = Math.sin(ang) * topRadius;
+
+        const pStart = new THREE.Vector3(bx, 0.16, bz);
+        const pEnd = new THREE.Vector3(tx, towerHeight, tz);
+        const legLen = pStart.distanceTo(pEnd);
+        const legMid = pStart.clone().add(pEnd).multiplyScalar(0.5);
+
+        const legMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.095, legLen, 8), steelMat);
+        legMesh.position.copy(legMid);
+        legMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pEnd.clone().sub(pStart).normalize());
+        legMesh.castShadow = true;
+        towerGroup.add(legMesh);
+    });
+
+    // Horizontal & Diagonal Lattice Braces
+    const tiers = 9;
+    for (let t = 0; t < tiers; t++) {
+        const f1 = t / tiers;
+        const f2 = (t + 1) / tiers;
+        const y1 = 0.16 + f1 * (towerHeight - 0.16);
+        const y2 = 0.16 + f2 * (towerHeight - 0.16);
+        const r1 = THREE.MathUtils.lerp(baseRadius, topRadius, f1);
+        const r2 = THREE.MathUtils.lerp(baseRadius, topRadius, f2);
+        const braceMat = (t % 2 === 1) ? redSteelMat : steelMat;
+
+        for (let i = 0; i < 3; i++) {
+            const a1 = legAngles[i];
+            const a2 = legAngles[(i + 1) % 3];
+
+            const v1 = new THREE.Vector3(Math.cos(a1) * r1, y1, Math.sin(a1) * r1);
+            const v2 = new THREE.Vector3(Math.cos(a2) * r1, y1, Math.sin(a2) * r1);
+            const v3 = new THREE.Vector3(Math.cos(a2) * r2, y2, Math.sin(a2) * r2);
+
+            // Horizontal strut
+            if (t > 0) {
+                const hLen = v1.distanceTo(v2);
+                const hBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, hLen, 6), braceMat);
+                hBar.position.copy(v1).add(v2).multiplyScalar(0.5);
+                hBar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v2.clone().sub(v1).normalize());
+                towerGroup.add(hBar);
+            }
+
+            // Diagonal strut
+            const dLen = v1.distanceTo(v3);
+            const dBar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, dLen, 6), braceMat);
+            dBar.position.copy(v1).add(v3).multiplyScalar(0.5);
+            dBar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v3.clone().sub(v1).normalize());
+            towerGroup.add(dBar);
+        }
+    }
+
+    // Top Antenna Array Platform, 5G Sector Panels & Red Aviation Beacon
+    const topDeck = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 12), steelMat);
+    topDeck.position.y = towerHeight;
+    towerGroup.add(topDeck);
+
+    const panelMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.35, 0.14), panelMat);
+        panel.position.set(Math.cos(ang) * 0.88, towerHeight + 0.55, Math.sin(ang) * 0.88);
+        panel.rotation.y = -ang + Math.PI / 2;
+        towerGroup.add(panel);
+    }
+
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 2.4, 8), redSteelMat);
+    spire.position.y = towerHeight + 1.2;
+    const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.14, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xff2a2a })
+    );
+    beacon.position.y = towerHeight + 2.45;
+    const beaconLight = new THREE.PointLight(0xef4444, 1.2, 14);
+    beaconLight.position.y = towerHeight + 2.55;
+    towerGroup.add(spire, beacon, beaconLight);
+
+    // Perimeter Security Fence around Cell Tower (with entrance gate facing west sidewalk)
+    const fHalf = 2.25;
+    const fHeight = 1.55;
+    const postCoords = [
+        [-fHalf, -fHalf], [0, -fHalf], [fHalf, -fHalf],
+        [fHalf, 0], [fHalf, fHalf], [0, fHalf], [-fHalf, fHalf],
+        [-fHalf, -0.75], [-fHalf, 0.75]
+    ];
+    postCoords.forEach(([px, pz]) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, fHeight, 8), fenceMat);
+        post.position.set(px, fHeight / 2 + 0.1, pz);
+        post.castShadow = true;
+        towerGroup.add(post);
+    });
+
+    // Top & bottom fence rails (leaving 1.5m gate opening on west side z in [-0.75, 0.75])
+    const railSpecs = [
+        { x: 0, z: -fHalf, w: fHalf * 2, d: 0.05 },        // North
+        { x: 0, z: fHalf, w: fHalf * 2, d: 0.05 },         // South
+        { x: fHalf, z: 0, w: 0.05, d: fHalf * 2 },         // East
+        { x: -fHalf, z: -1.5, w: 0.05, d: 1.5 },           // West-North
+        { x: -fHalf, z: 1.5, w: 0.05, d: 1.5 }             // West-South
+    ];
+    railSpecs.forEach(r => {
+        [0.45, fHeight].forEach(ry => {
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(r.w, 0.05, r.d), fenceMat);
+            bar.position.set(r.x, ry, r.z);
+            towerGroup.add(bar);
+        });
+    });
+
+    utilityGroup.add(towerGroup);
+    scene.add(utilityGroup);
+
+    // Solid colliders for tower base & fenced perimeter walls
+    colliders.push(
+        { minX: CELL_TOWER_POS.x - 1.25, maxX: CELL_TOWER_POS.x + 1.25, minZ: CELL_TOWER_POS.z - 1.25, maxZ: CELL_TOWER_POS.z + 1.25, maxY: 6.0 },
+        { minX: CELL_TOWER_POS.x - 1.75, maxX: CELL_TOWER_POS.x - 0.55, minZ: CELL_TOWER_POS.z + 0.75, maxZ: CELL_TOWER_POS.z + 1.75, maxY: 1.6 },
+        { minX: CELL_TOWER_POS.x - fHalf, maxX: CELL_TOWER_POS.x + fHalf, minZ: CELL_TOWER_POS.z - fHalf - 0.15, maxZ: CELL_TOWER_POS.z - fHalf + 0.15, maxY: fHeight + 0.1 },
+        { minX: CELL_TOWER_POS.x - fHalf, maxX: CELL_TOWER_POS.x + fHalf, minZ: CELL_TOWER_POS.z + fHalf - 0.15, maxZ: CELL_TOWER_POS.z + fHalf + 0.15, maxY: fHeight + 0.1 },
+        { minX: CELL_TOWER_POS.x + fHalf - 0.15, maxX: CELL_TOWER_POS.x + fHalf + 0.15, minZ: CELL_TOWER_POS.z - fHalf, maxZ: CELL_TOWER_POS.z + fHalf, maxY: fHeight + 0.1 },
+        { minX: CELL_TOWER_POS.x - fHalf - 0.15, maxX: CELL_TOWER_POS.x - fHalf + 0.15, minZ: CELL_TOWER_POS.z - fHalf, maxZ: CELL_TOWER_POS.z - 0.75, maxY: fHeight + 0.1 },
+        { minX: CELL_TOWER_POS.x - fHalf - 0.15, maxX: CELL_TOWER_POS.x - fHalf + 0.15, minZ: CELL_TOWER_POS.z + 0.75, maxZ: CELL_TOWER_POS.z + fHalf, maxY: fHeight + 0.1 }
+    );
 })();
 
 // Vending Machine on West Sidewalk (Facing East toward Road)
@@ -315,12 +632,12 @@ scene.add(platform, borderLines, outerLand);
     scene.add(vm);
 
     colliders.push({
-    minX: VENDING_POS.x - 0.72,
-    maxX: VENDING_POS.x + 0.72,
-    minZ: VENDING_POS.z - 0.65,
-    maxZ: VENDING_POS.z + 0.65,
-    maxY: 2.35
-});
+        minX: VENDING_POS.x - 0.72,
+        maxX: VENDING_POS.x + 0.72,
+        minZ: VENDING_POS.z - 0.65,
+        maxZ: VENDING_POS.z + 0.65,
+        maxY: 2.35
+    });
 })();
 
 // 3 Sidewalk Trash Cans & Dropped Used Bandaids
@@ -365,13 +682,251 @@ function spawnDroppedBandaid(x, z) {
     usedBandaids.push(strip);
 }
 
-// SE Corner Grave & Rebirth Dirt Clods
+// SE Corner Graveyard, Concrete-to-Dirt Transition Path & Rebirth Dirt Clods
 const dirtClods = [];
-(function buildGrave() {
+(function buildGraveyard() {
     const sMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+    const oldStoneMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
     const dMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
     const dirtMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.95 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.75 });
+    const deadWoodMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.95 });
 
+    // 1. Path transitioning from East Sidewalk (x = 6.9, z = 25.5) to Graveyard Gate (x = 24.5, z = 25.5)
+    const pathZ = 25.5;
+    const concreteMat = new THREE.MeshStandardMaterial({ map: walkTex(3, 1), roughness: 0.85 });
+    const dirtTrackMat = new THREE.MeshStandardMaterial({ map: dirtPathTex(6, 1), roughness: 0.96 });
+
+    // Solid concrete sidewalk extension (x = 6.9 to 13.5)
+    const concreteSeg = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.14, 1.9), concreteMat);
+    concreteSeg.position.set(10.2, 0.07, pathZ);
+    concreteSeg.receiveShadow = true;
+    concreteSeg.castShadow = true;
+    scene.add(concreteSeg);
+
+    // Transition zone: broken concrete slabs + stepping stones blending into packed dirt (x = 13.5 to 17.8)
+    const transDirtBase = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.05, 1.85), dirtTrackMat);
+    transDirtBase.position.set(15.6, 0.025, pathZ);
+    transDirtBase.receiveShadow = true;
+    scene.add(transDirtBase);
+
+    const slabPieces = [
+        { x: 14.0, z: pathZ - 0.32, w: 0.95, d: 0.78, h: 0.11, ry: 0.08 },
+        { x: 14.1, z: pathZ + 0.36, w: 0.88, d: 0.72, h: 0.10, ry: -0.12 },
+        { x: 15.1, z: pathZ - 0.25, w: 0.72, d: 0.62, h: 0.08, ry: 0.24 },
+        { x: 15.3, z: pathZ + 0.32, w: 0.68, d: 0.58, h: 0.08, ry: -0.18 },
+        { x: 16.3, z: pathZ - 0.18, w: 0.55, d: 0.48, h: 0.06, ry: 0.35 },
+        { x: 16.6, z: pathZ + 0.24, w: 0.48, d: 0.45, h: 0.06, ry: -0.28 },
+        { x: 17.4, z: pathZ - 0.05, w: 0.38, d: 0.36, h: 0.05, ry: 0.15 }
+    ];
+    slabPieces.forEach(sp => {
+        const piece = new THREE.Mesh(new THREE.BoxGeometry(sp.w, sp.h, sp.d), concreteMat);
+        piece.position.set(sp.x, sp.h / 2, sp.z);
+        piece.rotation.y = sp.ry;
+        piece.receiveShadow = true;
+        piece.castShadow = true;
+        scene.add(piece);
+    });
+
+    // Dirt path continuing into the graveyard entrance and down toward the player's grave
+    const mainDirtPath = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.04, 1.8), dirtTrackMat);
+    mainDirtPath.position.set(23.0, 0.02, pathZ);
+    mainDirtPath.receiveShadow = true;
+
+    const innerDirtWalk = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.04, 10.5), dirtTrackMat);
+    innerDirtWalk.position.set(28.0, 0.02, 30.2);
+    innerDirtWalk.receiveShadow = true;
+
+    const playerGraveSpur = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.04, 1.6), dirtTrackMat);
+    playerGraveSpur.position.set(31.4, 0.02, 35.5);
+    playerGraveSpur.receiveShadow = true;
+
+    scene.add(mainDirtPath, innerDirtWalk, playerGraveSpur);
+
+    // 2. Graveyard Perimeter Wrought-Iron Fence & Stone Pillars (x: 24.5..38.8, z: 22.5..38.8)
+    const gyMinX = 24.5, gyMaxX = 38.8, gyMinZ = 22.5, gyMaxZ = 38.8;
+    const gyGroup = new THREE.Group();
+
+    function addStonePillar(px, pz, tall = 1.55) {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.24, 0.56), dMat);
+        base.position.set(px, 0.12, pz);
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, tall, 0.42), sMat);
+        col.position.set(px, tall / 2 + 0.12, pz);
+        col.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.54), dMat);
+        cap.position.set(px, tall + 0.18, pz);
+        gyGroup.add(base, col, cap);
+    }
+
+    function addIronFenceSpan(x1, z1, x2, z2) {
+        const p1 = new THREE.Vector3(x1, 0, z1);
+        const p2 = new THREE.Vector3(x2, 0, z2);
+        const dist = p1.distanceTo(p2);
+        const mid = p1.clone().add(p2).multiplyScalar(0.5);
+        const angle = Math.atan2(x2 - x1, z2 - z1);
+
+        const span = new THREE.Group();
+        span.position.set(mid.x, 0, mid.z);
+        span.rotation.y = angle;
+
+        // Top and bottom horizontal iron rails
+        [0.25, 1.15].forEach(ry => {
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, dist), ironMat);
+            rail.position.y = ry;
+            span.add(rail);
+        });
+
+        // Vertical pickets
+        const picketCount = Math.floor(dist / 0.24);
+        for (let i = 1; i < picketCount; i++) {
+            const pz = -dist / 2 + (i / picketCount) * dist;
+            const picket = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.28, 6), ironMat);
+            picket.position.set(0, 0.64, pz);
+            span.add(picket);
+        }
+        gyGroup.add(span);
+
+        // Add collider for this fence segment
+        colliders.push({
+            minX: Math.min(x1, x2) - 0.22,
+            maxX: Math.max(x1, x2) + 0.22,
+            minZ: Math.min(z1, z2) - 0.22,
+            maxZ: Math.max(z1, z2) + 0.22,
+            maxY: 1.5
+        });
+    }
+
+    // West wall with arched entrance gate opening at z = 24.3 .. 26.7
+    addStonePillar(gyMinX, gyMinZ);
+    addStonePillar(gyMinX, 24.3, 1.85);
+    addStonePillar(gyMinX, 26.7, 1.85);
+    addStonePillar(gyMinX, 32.8);
+    addStonePillar(gyMinX, gyMaxZ);
+
+    // Overhead wrought-iron cemetery gate arch
+    const archBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 2.6), ironMat);
+    archBar.position.set(gyMinX, 2.02, 25.5);
+    gyGroup.add(archBar);
+
+    addIronFenceSpan(gyMinX, gyMinZ, gyMinX, 24.3);
+    addIronFenceSpan(gyMinX, 26.7, gyMinX, 32.8);
+    addIronFenceSpan(gyMinX, 32.8, gyMinX, gyMaxZ);
+
+    // North wall
+    addStonePillar(31.6, gyMinZ);
+    addStonePillar(gyMaxX, gyMinZ);
+    addIronFenceSpan(gyMinX, gyMinZ, 31.6, gyMinZ);
+    addIronFenceSpan(31.6, gyMinZ, gyMaxX, gyMinZ);
+
+    // East wall
+    addStonePillar(gyMaxX, 30.6);
+    addStonePillar(gyMaxX, gyMaxZ);
+    addIronFenceSpan(gyMaxX, gyMinZ, gyMaxX, 30.6);
+    addIronFenceSpan(gyMaxX, 30.6, gyMaxX, gyMaxZ);
+
+    // South wall
+    addStonePillar(31.6, gyMaxZ);
+    addIronFenceSpan(gyMinX, gyMaxZ, 31.6, gyMaxZ);
+    addIronFenceSpan(31.6, gyMaxZ, gyMaxX, gyMaxZ);
+
+    // 3. Surrounding Decorative Headstones, Crosses & Dead Trees inside the Graveyard
+    const extraGraves = [
+        { x: 27.2, z: 23.8, rot: 0, style: 'round' },
+        { x: 30.4, z: 23.8, rot: 0.06, style: 'cross' },
+        { x: 33.8, z: 23.9, rot: -0.05, style: 'square' },
+        { x: 36.8, z: 24.0, rot: 0.04, style: 'round' },
+        { x: 31.2, z: 28.6, rot: -0.04, style: 'cross' },
+        { x: 34.4, z: 28.6, rot: 0.05, style: 'round' },
+        { x: 37.0, z: 28.7, rot: -0.08, style: 'square' },
+        { x: 26.4, z: 32.5, rot: Math.PI / 2, style: 'round' },
+        { x: 26.4, z: 35.8, rot: Math.PI / 2 - 0.05, style: 'cross' },
+        { x: 31.4, z: 32.4, rot: 0.03, style: 'square' }
+    ];
+
+    extraGraves.forEach(eg => {
+        const plot = new THREE.Group();
+        plot.position.set(eg.x, 0, eg.z);
+        plot.rotation.y = eg.rot;
+
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.42), dMat);
+        base.position.set(0, 0.08, -0.55);
+        plot.add(base);
+
+        if (eg.style === 'cross') {
+            const vBeam = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.25, 0.16), oldStoneMat);
+            vBeam.position.set(0, 0.72, -0.55);
+            vBeam.castShadow = true;
+            const hBeam = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.18, 0.16), oldStoneMat);
+            hBeam.position.set(0, 1.02, -0.55);
+            hBeam.castShadow = true;
+            plot.add(vBeam, hBeam);
+        } else if (eg.style === 'round') {
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.95, 0.2), oldStoneMat);
+            body.position.set(0, 0.58, -0.55);
+            body.castShadow = true;
+            const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.2, 14), oldStoneMat);
+            cap.rotation.x = Math.PI / 2;
+            cap.position.set(0, 1.05, -0.55);
+            plot.add(body, cap);
+        } else {
+            const obelisk = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.15, 0.22), oldStoneMat);
+            obelisk.position.set(0, 0.68, -0.55);
+            obelisk.castShadow = true;
+            plot.add(obelisk);
+        }
+
+        const dirtBed = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.06, 1.25), dirtMat);
+        dirtBed.position.set(0, 0.03, 0.22);
+        plot.add(dirtBed);
+
+        gyGroup.add(plot);
+        colliders.push({
+            minX: eg.x - 0.5,
+            maxX: eg.x + 0.5,
+            minZ: eg.z - 0.8,
+            maxZ: eg.z - 0.25,
+            maxY: 1.4
+        });
+    });
+
+    // Gnarled leafless graveyard trees
+    [
+        { x: 26.2, z: 28.8, s: 1.0 },
+        { x: 37.3, z: 32.0, s: 1.15 }
+    ].forEach(dt => {
+        const tree = new THREE.Group();
+        tree.position.set(dt.x, 0, dt.z);
+        tree.scale.setScalar(dt.s);
+
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 2.8, 7), deadWoodMat);
+        trunk.position.y = 1.4;
+        trunk.castShadow = true;
+
+        const b1 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 1.5, 6), deadWoodMat);
+        b1.position.set(0.45, 2.75, 0.15);
+        b1.rotation.z = -0.55;
+        b1.castShadow = true;
+
+        const b2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.11, 1.4, 6), deadWoodMat);
+        b2.position.set(-0.42, 2.6, -0.2);
+        b2.rotation.z = 0.6;
+        b2.rotation.x = -0.25;
+        b2.castShadow = true;
+
+        tree.add(trunk, b1, b2);
+        gyGroup.add(tree);
+        colliders.push({
+            minX: dt.x - 0.3,
+            maxX: dt.x + 0.3,
+            minZ: dt.z - 0.3,
+            maxZ: dt.z + 0.3,
+            maxY: 3.2 * dt.s
+        });
+    });
+
+    scene.add(gyGroup);
+
+    // 4. Player's Main Rebirth Grave at GRAVE_POS (35.5, 0, 35.5)
     const g = new THREE.Group();
     g.position.copy(GRAVE_POS);
 
