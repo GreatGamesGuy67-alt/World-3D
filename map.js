@@ -68,9 +68,11 @@ const grassTex = (rep) => createCanvasTex(256, 256, rep, rep, (ctx) => {
 const roadTex = (rep) => createCanvasTex(256, 256, 1, rep, (ctx) => {
     ctx.fillStyle = '#26292e';
     ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 1400; i++) {
-        ctx.fillStyle = i % 2 ? '#2f333a' : '#1e2024';
-        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    const grains = ['#2f333a', '#1e2024', '#383d46', '#181a1d', '#434954'];
+    for (let i = 0; i < 4200; i++) {
+        ctx.fillStyle = grains[i % grains.length];
+        const sz = (i % 5 === 0) ? 2 : 1;
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, sz, sz);
     }
     ctx.fillStyle = '#e2e8f0';
     ctx.fillRect(10, 0, 6, 256);
@@ -78,6 +80,28 @@ const roadTex = (rep) => createCanvasTex(256, 256, 1, rep, (ctx) => {
     ctx.fillStyle = '#facc15';
     ctx.fillRect(124, 24, 8, 92);
     ctx.fillRect(124, 152, 8, 92);
+});
+
+const roadBumpTex = (rep) => createCanvasTex(256, 256, 2, rep, (ctx) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Fine asphalt grit
+    for (let i = 0; i < 4500; i++) {
+        const v = Math.floor(95 + Math.random() * 65);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 1.5);
+    }
+
+    // Small raised aggregate pebbles & tiny divots
+    for (let i = 0; i < 320; i++) {
+        const isBump = Math.random() > 0.35;
+        const v = isBump ? Math.floor(175 + Math.random() * 75) : Math.floor(30 + Math.random() * 45);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.beginPath();
+        ctx.arc(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 1.6, 0, Math.PI * 2);
+        ctx.fill();
+    }
 });
 
 const walkTex = (repX, repY = repX) => createCanvasTex(128, 128, repX, repY, (ctx) => {
@@ -124,12 +148,32 @@ scene.add(platform, borderLines, outerLand);
 
 // Road, Crosswalks & Sidewalks
 (function buildRoad() {
-    const r1 = new THREE.Mesh(new THREE.PlaneGeometry(9, 80), new THREE.MeshStandardMaterial({ map: roadTex(10), roughness: 0.85 }));
+    const r1Bump = roadBumpTex(10);
+    const r1 = new THREE.Mesh(
+        new THREE.PlaneGeometry(9, 80),
+        new THREE.MeshStandardMaterial({
+            map: roadTex(10),
+            bumpMap: r1Bump,
+            bumpScale: 0.045,
+            roughnessMap: r1Bump,
+            roughness: 0.9
+        })
+    );
     r1.rotation.x = -Math.PI / 2;
     r1.position.y = 0.012;
     r1.receiveShadow = true;
 
-    const r2 = new THREE.Mesh(new THREE.PlaneGeometry(9, 550), new THREE.MeshStandardMaterial({ map: roadTex(68), roughness: 0.88 }));
+    const r2Bump = roadBumpTex(68);
+    const r2 = new THREE.Mesh(
+        new THREE.PlaneGeometry(9, 550),
+        new THREE.MeshStandardMaterial({
+            map: roadTex(68),
+            bumpMap: r2Bump,
+            bumpScale: 0.045,
+            roughnessMap: r2Bump,
+            roughness: 0.92
+        })
+    );
     r2.rotation.x = -Math.PI / 2;
     r2.position.y = -0.335;
     scene.add(r1, r2);
