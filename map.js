@@ -4,9 +4,10 @@
  * crosswalks, sidewalks, background scenery, the Vending Machine (with visible
  * Spite, Water Bottle, Big Nac, Chips, Medkit, Bandaid, and Pregnancy Test props),
  * sidewalk trash cans, dropped used bandaids, the SE corner grave & graveyard
- * with a concrete-to-dirt transitioning path, roadside electric poles, a distant
- * cell tower with a sidewalk and underground cable conduit, car mesh,
- * and sky/cloud/rain/lightning visual helpers consumed by script.js.
+ * with a concrete-to-dirt transitioning path, roadside electric poles on both
+ * sides of the road, 3 illuminated streetlights, a distant cell tower with a
+ * sidewalk and underground cable conduit, car mesh, and sky/cloud/rain/lightning
+ * visual helpers consumed by script.js.
  */
 
 const canvas = document.getElementById('game-canvas');
@@ -197,88 +198,221 @@ scene.add(platform, borderLines, outerLand);
     scene.add(hMesh, tMesh, lMesh);
 })();
 
-// Electric Poles along East Sidewalk + Underground Conduit & Distant Cell Tower
+// Electric Poles (Both Sides of Road), 3 Streetlights, Underground Conduit & Distant Cell Tower
+const streetLampLights = [];
 (function buildUtilitiesAndCellTower() {
     const utilityGroup = new THREE.Group();
     const poleWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.9 });
     const crossArmMat = new THREE.MeshStandardMaterial({ color: 0x472f1f, roughness: 0.85 });
     const insulatorMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25, metalness: 0.2 });
     const transformerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.6 });
+    const whiteTxMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.25 });
+    const txTrimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.5 });
+    const bushingMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.3 });
     const wireMat = new THREE.LineBasicMaterial({ color: 0x0f172a });
 
-    const poleX = 7.25;
-    const poleZs = [-34, -22, -10, 2, 14, 26];
+    const poleSides = [
+        { x: 7.25, zs: [-34, -22, -10, 2, 14, 26], hasMainTransformer: true },
+        { x: -7.25, zs: [-32, -20, -8, 4, 16, 28], hasMainTransformer: false }
+    ];
     const poleHeight = 7.4;
 
-    // Build electric poles along the east edge of the sidewalk
-    poleZs.forEach((pz, idx) => {
-        const pole = new THREE.Group();
-        pole.position.set(poleX, 0, pz);
+    poleSides.forEach(side => {
+        const poleX = side.x;
+        const poleZs = side.zs;
 
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, poleHeight, 10), poleWoodMat);
-        shaft.position.y = poleHeight / 2;
-        shaft.castShadow = true;
-        shaft.receiveShadow = true;
+        poleZs.forEach((pz) => {
+            const pole = new THREE.Group();
+            pole.position.set(poleX, 0, pz);
 
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.14), crossArmMat);
-        arm.position.set(0, poleHeight - 0.55, 0);
-        arm.castShadow = true;
+            const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, poleHeight, 10), poleWoodMat);
+            shaft.position.y = poleHeight / 2;
+            shaft.castShadow = true;
+            shaft.receiveShadow = true;
 
-        // 3 Ceramic insulators on cross-arm
-        [-0.85, 0, 0.85].forEach(ix => {
-            const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.18, 8), insulatorMat);
-            ins.position.set(ix, poleHeight - 0.39, 0);
-            pole.add(ins);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 0.14), crossArmMat);
+            arm.position.set(0, poleHeight - 0.55, 0);
+            arm.castShadow = true;
+
+            // Diagonal wooden knee braces supporting the cross-arm
+            [-0.45, 0.45].forEach(bx => {
+                const brace = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.06), crossArmMat);
+                brace.position.set(bx * 0.75, poleHeight - 0.82, 0);
+                brace.rotation.z = bx > 0 ? -0.65 : 0.65;
+                pole.add(brace);
+            });
+
+            // 3 Ceramic insulators on cross-arm
+            [-0.85, 0, 0.85].forEach(ix => {
+                const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.18, 8), insulatorMat);
+                ins.position.set(ix, poleHeight - 0.39, 0);
+                pole.add(ins);
+            });
+
+            // Detailed White Step-Down Transformer on the east pole at z = -22 (feeds cell tower)
+            if (side.hasMainTransformer && pz === -22) {
+                const txGroup = new THREE.Group();
+                txGroup.position.set(0.36, poleHeight - 1.55, 0);
+
+                // Main white cylindrical tank
+                const txCan = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.78, 16), whiteTxMat);
+                txCan.castShadow = true;
+                txCan.receiveShadow = true;
+
+                // Top lid & bottom base rim
+                const txLid = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, 0.07, 16), whiteTxMat);
+                txLid.position.y = 0.41;
+                const txBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.05, 16), txTrimMat);
+                txBottom.position.y = -0.39;
+
+                // Vertical cooling fins around the white tank
+                for (let f = 0; f < 6; f++) {
+                    const ang = (f / 6) * Math.PI * 2;
+                    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.56, 0.07), whiteTxMat);
+                    fin.position.set(Math.cos(ang) * 0.275, -0.02, Math.sin(ang) * 0.275);
+                    fin.rotation.y = -ang;
+                    txGroup.add(fin);
+                }
+
+                // Steel mounting brackets clamping transformer to the wooden pole
+                [-0.24, 0.24].forEach(by => {
+                    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.07, 0.34), txTrimMat);
+                    bracket.position.set(-0.22, by, 0);
+                    txGroup.add(bracket);
+                });
+
+                // 2 High-voltage ribbed bushings on top + jumper wires up to cross-arm
+                [-0.09, 0.09].forEach(bz => {
+                    const bush = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.22, 10), bushingMat);
+                    bush.position.set(0.04, 0.54, bz);
+                    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.06, 8), txTrimMat);
+                    cap.position.set(0.04, 0.67, bz);
+                    txGroup.add(bush, cap);
+                });
+
+                // Front warning badge & ground lug
+                const warnLabel = new THREE.Mesh(
+                    new THREE.PlaneGeometry(0.16, 0.12),
+                    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+                );
+                warnLabel.position.set(0.265, 0.05, 0);
+                warnLabel.rotation.y = Math.PI / 2;
+
+                txGroup.add(txCan, txLid, txBottom, warnLabel);
+                pole.add(txGroup);
+
+                // Vertical conduit pipe running down the pole into the ground
+                const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, poleHeight - 1.55, 8), transformerMat);
+                conduit.position.set(0.18, (poleHeight - 1.55) / 2, 0.08);
+
+                const junctionBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.22), whiteTxMat);
+                junctionBox.position.set(0.22, 0.85, 0.1);
+                const junctionDoor = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.34, 0.16), txTrimMat);
+                junctionDoor.position.set(0.38, 0.85, 0.1);
+                pole.add(conduit, junctionBox, junctionDoor);
+            }
+
+            pole.add(shaft, arm);
+            utilityGroup.add(pole);
+
+            colliders.push({
+                minX: poleX - 0.22,
+                maxX: poleX + 0.22,
+                minZ: pz - 0.22,
+                maxZ: pz + 0.22,
+                maxY: poleHeight
+            });
         });
 
-        // Add step-down transformer on the pole at z = -22 (closest to cell tower feed)
-        if (pz === -22) {
-            const txCan = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.72, 12), transformerMat);
-            txCan.position.set(0.32, poleHeight - 1.55, 0);
-            txCan.castShadow = true;
-
-            // Vertical conduit pipe running down the pole into the ground
-            const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, poleHeight - 1.55, 8), transformerMat);
-            conduit.position.set(0.18, (poleHeight - 1.55) / 2, 0.08);
-
-            const junctionBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.22), transformerMat);
-            junctionBox.position.set(0.22, 0.85, 0.1);
-            pole.add(txCan, conduit, junctionBox);
+        // Sagging overhead power lines connecting consecutive electric poles on this side
+        const wireOffsetsX = [-0.85, 0, 0.85];
+        for (let i = 0; i < poleZs.length - 1; i++) {
+            const z1 = poleZs[i];
+            const z2 = poleZs[i + 1];
+            wireOffsetsX.forEach(ox => {
+                const pts = [];
+                const segments = 12;
+                for (let s = 0; s <= segments; s++) {
+                    const t = s / segments;
+                    const sag = Math.sin(t * Math.PI) * 0.48;
+                    pts.push(new THREE.Vector3(
+                        poleX + ox,
+                        (poleHeight - 0.32) - sag,
+                        THREE.MathUtils.lerp(z1, z2, t)
+                    ));
+                }
+                const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+                utilityGroup.add(new THREE.Line(lineGeo, wireMat));
+            });
         }
-
-        pole.add(shaft, arm);
-        utilityGroup.add(pole);
-
-        colliders.push({
-            minX: poleX - 0.22,
-            maxX: poleX + 0.22,
-            minZ: pz - 0.22,
-            maxZ: pz + 0.22,
-            maxY: poleHeight
-        });
     });
 
-    // Sagging overhead power lines connecting consecutive electric poles
-    const wireOffsetsX = [-0.85, 0, 0.85];
-    for (let i = 0; i < poleZs.length - 1; i++) {
-        const z1 = poleZs[i];
-        const z2 = poleZs[i + 1];
-        wireOffsetsX.forEach(ox => {
-            const pts = [];
-            const segments = 12;
-            for (let s = 0; s <= segments; s++) {
-                const t = s / segments;
-                const sag = Math.sin(t * Math.PI) * 0.48;
-                pts.push(new THREE.Vector3(
-                    poleX + ox,
-                    (poleHeight - 0.32) - sag,
-                    THREE.MathUtils.lerp(z1, z2, t)
-                ));
-            }
-            const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
-            utilityGroup.add(new THREE.Line(lineGeo, wireMat));
+    // 3 Streetlights:
+    // 1) Left of road near north end (-4.85, -35.5)
+    // 2) Right of road near middle (4.85, 0.5)
+    // 3) Left of road near south end (-4.85, 35.5)
+    const lampMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.8 });
+    const lampBulbMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfacc15,
+        emissiveIntensity: 0.9,
+        roughness: 0.2
+    });
+
+    const streetLightConfigs = [
+        { x: -4.85, z: -35.5, armDir: 1 },  // Left of road near north end (arm reaches east over road)
+        { x: 4.85, z: 0.5, armDir: -1 },    // Right of road near middle (arm reaches west over road)
+        { x: -4.85, z: 35.5, armDir: 1 }    // Left of road near south end (arm reaches east over road)
+    ];
+
+    streetLightConfigs.forEach(cfg => {
+        const sl = new THREE.Group();
+        sl.position.set(cfg.x, 0.14, cfg.z);
+
+        // Octagonal base plinth
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.55, 8), lampMetalMat);
+        base.position.y = 0.275;
+        base.castShadow = true;
+
+        // Tapered steel column
+        const postH = 6.2;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.12, postH, 10), lampMetalMat);
+        post.position.y = postH / 2 + 0.45;
+        post.castShadow = true;
+
+        // Curved/angled mast arm extending over the road
+        const armLen = 2.1;
+        const mastArm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, armLen, 8), lampMetalMat);
+        mastArm.rotation.z = cfg.armDir * (-Math.PI / 2 + 0.22);
+        mastArm.position.set(cfg.armDir * (armLen * 0.48), postH + 0.58, 0);
+        mastArm.castShadow = true;
+
+        // Cobra-head fixture housing + glowing LED lens
+        const headX = cfg.armDir * (armLen * 0.92);
+        const headY = postH + 0.76;
+        const hood = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.34), lampMetalMat);
+        hood.position.set(headX, headY, 0);
+        hood.castShadow = true;
+
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 0.26), lampBulbMat);
+        lens.position.set(headX, headY - 0.07, 0);
+
+        // Warm downward street illumination
+        const ptLight = new THREE.PointLight(0xfef08a, 1.4, 22, 1.5);
+        ptLight.position.set(headX, headY - 0.35, 0);
+        streetLampLights.push(ptLight);
+
+        sl.add(base, post, mastArm, hood, lens, ptLight);
+        utilityGroup.add(sl);
+
+        colliders.push({
+            minX: cfg.x - 0.22,
+            maxX: cfg.x + 0.22,
+            minZ: cfg.z - 0.22,
+            maxZ: cfg.z + 0.22,
+            maxY: postH + 0.5
         });
-    }
+    });
 
     // Concrete Sidewalk Spur leading ~8 blocks (27m) east from main sidewalk (x=6.9) to Cell Tower (x=34, z=-28)
     const spurZ = CELL_TOWER_POS.z; // -28
