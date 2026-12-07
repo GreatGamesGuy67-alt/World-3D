@@ -407,10 +407,47 @@ function showStatusToast(msg, borderColor = '#38bdf8') {
     statusToastTimeout = setTimeout(() => statusToastEl.style.display = 'none', 3000);
 }
 
+const SETTINGS_KEY = 'sandbox3d_phone_settings_v1';
+const PHOTOS_KEY = 'sandbox3d_phone_photos_v1';
+const PHONE_MAX_BYTES = 128 * 1024;
+let phoneSettings = { brightness: 100, sound: true };
+let savedPhotos = [], pendingPhotoCapture = false, cameraFlashOn = false, activePhotoIdx = -1;
+
+try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+    if (s) phoneSettings = { brightness: Math.min(100, Math.max(25, Number(s.brightness) || 100)), sound: s.sound !== false };
+} catch (e) {}
+try {
+    const p = JSON.parse(localStorage.getItem(PHOTOS_KEY));
+    if (Array.isArray(p)) savedPhotos = p;
+} catch (e) {}
+
+const saveSettings = () => { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(phoneSettings)); } catch (e) {} };
+const savePhotos = () => {
+    try { localStorage.setItem(PHOTOS_KEY, JSON.stringify(savedPhotos)); return true; }
+    catch (e) { showStatusToast('Phone storage full!', '#ef4444'); return false; }
+};
+
+function playPhoneTone(freq = 880, dur = 0.08, type = 'sine', vol = 0.14) {
+    if (!phoneSettings.sound) return;
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(), gn = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gn.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gn.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gn); gn.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + dur);
+    } catch (e) {}
+}
+
 const directStrikeState = { pending: false, timer: 0, chance: 0.045 };
 let audioCtx = null;
 
 function playThunderSound(direct = false) {
+    if (!phoneSettings.sound) return;
     try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -739,22 +776,218 @@ window.buyVendingItem = function(itemId) {
 };
 
 const walletTransactions = [{ reason: 'Starting Balance', amount: 20.00 }];
-(function buildWalletApp() {
+(function buildExtraPhoneApps() {
     if (!dom.phoneHome || !dom.phoneModal) return;
-    const iconBtn = document.createElement('div');
-    iconBtn.className = 'app-icon-btn';
-    iconBtn.innerHTML = `<div class="app-icon-box" style="background:linear-gradient(135deg,#059669,#10b981);">💳</div><span style="font-size:11px;color:#e2e8f0;font-weight:600;">Wallet</span>`;
-    iconBtn.onclick = () => window.openApp('wallet');
-    dom.phoneHome.appendChild(iconBtn);
+    const screen = dom.phoneHome.parentElement;
 
-    const walletView = document.createElement('div');
-    walletView.id = 'app-wallet';
-    walletView.className = 'app-view';
-    walletView.innerHTML = `<div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">Wallet</span><span style="width:44px;"></span></div><div class="wallet-card"><div style="font-size:10px;opacity:0.8;letter-spacing:0.6px;text-transform:uppercase;">Credit Card Balance</div><div id="wallet-balance-text" style="font-size:24px;font-weight:800;margin:2px 0;">$20.00</div><div style="font-size:11px;opacity:0.85;font-family:monospace;">•••• •••• •••• 4026</div></div><div style="font-size:11px;font-weight:700;color:#94a3b8;margin-top:2px;">Recent Activity</div><div id="wallet-tx-list"></div>`;
-    dom.phoneHome.parentElement.appendChild(walletView);
+    const brightnessOverlay = document.createElement('div');
+    Object.assign(brightnessOverlay.style, {
+        position: 'absolute', inset: '0', background: '#000', opacity: '0',
+        pointerEvents: 'none', zIndex: '30', transition: 'opacity 0.1s linear'
+    });
+    screen.appendChild(brightnessOverlay);
+    dom.phoneBrightnessOverlay = brightnessOverlay;
+
+    const addHomeApp = (id, label, icon, bg) => {
+        const btn = document.createElement('div');
+        btn.className = 'app-icon-btn';
+        btn.innerHTML = `<div class="app-icon-box" style="background:${bg};">${icon}</div><span style="font-size:11px;color:#e2e8f0;font-weight:600;">${label}</span>`;
+        btn.onclick = () => window.openApp(id);
+        dom.phoneHome.appendChild(btn);
+    };
+
+    addHomeApp('wallet', 'Wallet', '💳', 'linear-gradient(135deg,#059669,#10b981)');
+    addHomeApp('camera', 'Camera', '📷', 'linear-gradient(135deg,#334155,#0f172a)');
+    addHomeApp('photos', 'Photos', '🖼️', 'linear-gradient(135deg,#e11d48,#f59e0b)');
+    addHomeApp('settings', 'Settings', '⚙️', 'linear-gradient(135deg,#475569,#1e293b)');
+
+    const makeView = (id, html) => {
+        const v = document.createElement('div');
+        v.id = `app-${id}`;
+        v.className = 'app-view';
+        v.innerHTML = html;
+        screen.appendChild(v);
+        return v;
+    };
+
+    makeView('wallet', `<div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">Wallet</span><span style="width:44px;"></span></div><div class="wallet-card"><div style="font-size:10px;opacity:0.8;letter-spacing:0.6px;text-transform:uppercase;">Credit Card Balance</div><div id="wallet-balance-text" style="font-size:24px;font-weight:800;margin:2px 0;">$20.00</div><div style="font-size:11px;opacity:0.85;font-family:monospace;">•••• •••• •••• 4026</div></div><div style="font-size:11px;font-weight:700;color:#94a3b8;margin-top:2px;">Recent Activity</div><div id="wallet-tx-list"></div>`);
     dom.walletBalanceText = $('wallet-balance-text');
     dom.walletTxList = $('wallet-tx-list');
+
+    makeView('camera', `
+        <div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">144p Cam</span><span id="cam-storage-mini" style="font-size:10px;color:#38bdf8;font-weight:700;"></span></div>
+        <div style="flex:1;position:relative;border-radius:12px;overflow:hidden;border:1px solid rgba(148,163,184,0.28);background:#020617;display:flex;align-items:center;justify-content:center;">
+            <img id="cam-live-preview" alt="144p Viewfinder" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">
+            <div style="position:absolute;top:6px;left:6px;background:rgba(2,6,23,0.75);color:#facc15;font-size:9px;font-weight:800;padding:2px 6px;border-radius:5px;">256×144 • 144p</div>
+            <div id="cam-last-thumb" onclick="openApp('photos')" title="Open Photos" style="display:none;position:absolute;bottom:6px;right:6px;width:44px;height:28px;border-radius:5px;border:1.5px solid #fff;overflow:hidden;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.6);"></div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+            <button id="cam-flash-btn" type="button" onclick="toggleCameraFlash()" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 10px;font-size:11px;font-weight:700;cursor:pointer;">⚡ Off</button>
+            <button type="button" onclick="take144pPhoto()" style="flex:1;background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#fff;border:none;border-radius:9px;padding:9px;font-size:12px;font-weight:800;cursor:pointer;">📸 Snap 144p</button>
+            <button type="button" onclick="openApp('photos')" style="background:rgba(30,41,59,0.9);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);border-radius:9px;padding:8px 10px;font-size:11px;font-weight:700;cursor:pointer;">🖼️</button>
+        </div>
+    `);
+
+    makeView('photos', `
+        <div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">Photos</span><span id="photos-count-text" style="font-size:11px;color:#94a3b8;font-weight:700;">0</span></div>
+        <div id="photos-grid" style="flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(2,1fr);gap:7px;align-content:start;padding-right:2px;"></div>
+        <div id="photo-viewer" style="display:none;flex:1;flex-direction:column;gap:7px;background:rgba(15,23,42,0.92);border-radius:12px;padding:8px;">
+            <img id="photo-viewer-img" alt="Saved 144p Photo" style="width:100%;height:140px;object-fit:contain;background:#020617;border-radius:8px;image-rendering:pixelated;">
+            <div id="photo-viewer-meta" style="font-size:10px;color:#cbd5e1;text-align:center;"></div>
+            <div style="display:flex;gap:6px;">
+                <button type="button" onclick="closePhotoViewer()" style="flex:1;background:#334155;color:#fff;border:none;border-radius:8px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">Back</button>
+                <button type="button" onclick="deleteActivePhoto()" style="flex:1;background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">🗑️ Delete</button>
+            </div>
+        </div>
+    `);
+
+    makeView('settings', `
+        <div class="app-header"><button class="app-back-btn" type="button" onclick="goHome()">‹ Home</button><span style="font-weight:700;font-size:13px;">Settings</span><span style="width:44px;"></span></div>
+        <div style="display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding-right:2px;">
+            <div style="background:rgba(30,41,59,0.85);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;"><span>☀️ Brightness</span><span id="set-bright-val" style="color:#38bdf8;">100%</span></div>
+                <input id="set-bright-slider" type="range" min="25" max="100" value="100" style="width:100%;accent-color:#38bdf8;cursor:pointer;">
+            </div>
+            <div style="background:rgba(30,41,59,0.85);border-radius:12px;padding:10px;display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:12px;font-weight:700;">🔊 Phone & Game Sound</span>
+                <button id="set-sound-btn" type="button" onclick="togglePhoneSound()" style="background:#22c55e;color:#fff;border:none;border-radius:8px;padding:5px 12px;font-size:11px;font-weight:800;cursor:pointer;">ON</button>
+            </div>
+            <div style="background:rgba(30,41,59,0.85);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;"><span>💾 Storage Left</span><span id="set-storage-left" style="color:#34d399;">128.0 KB</span></div>
+                <div style="width:100%;height:8px;background:#0f172a;border-radius:99px;overflow:hidden;"><div id="set-storage-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#f59e0b);transition:width 0.2s;"></div></div>
+                <div id="set-storage-detail" style="font-size:10px;color:#94a3b8;">0.0 KB used of 128.0 KB (0 photos)</div>
+                <button type="button" onclick="clearAllPhotos()" style="margin-top:2px;background:rgba(239,68,68,0.85);color:#fff;border:none;border-radius:8px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">Clear Saved Photos</button>
+            </div>
+        </div>
+    `);
+
+    const slider = $('set-bright-slider');
+    if (slider) slider.addEventListener('input', e => {
+        phoneSettings.brightness = Number(e.target.value);
+        saveSettings();
+        applyPhoneSettingsUI();
+    });
 })();
+
+const lowResCanvas = document.createElement('canvas');
+lowResCanvas.width = 256;
+lowResCanvas.height = 144;
+const lowResCtx = lowResCanvas.getContext('2d');
+lowResCtx.imageSmoothingEnabled = false;
+let viewfinderFrameSkip = 0;
+
+function getPhoneStorageStats() {
+    const usedBytes = new Blob([localStorage.getItem(PHOTOS_KEY) || '[]', localStorage.getItem(SETTINGS_KEY) || '{}']).size;
+    const leftBytes = Math.max(0, PHONE_MAX_BYTES - usedBytes);
+    return { usedBytes, leftBytes, pct: Math.min(100, (usedBytes / PHONE_MAX_BYTES) * 100) };
+}
+
+function applyPhoneSettingsUI() {
+    if (dom.phoneBrightnessOverlay) dom.phoneBrightnessOverlay.style.opacity = ((100 - phoneSettings.brightness) / 100 * 0.72).toFixed(2);
+    const valEl = $('set-bright-val'), slider = $('set-bright-slider'), sndBtn = $('set-sound-btn');
+    if (valEl) valEl.textContent = `${phoneSettings.brightness}%`;
+    if (slider) slider.value = phoneSettings.brightness;
+    if (sndBtn) {
+        sndBtn.textContent = phoneSettings.sound ? 'ON' : 'OFF';
+        sndBtn.style.background = phoneSettings.sound ? '#22c55e' : '#475569';
+    }
+    const { usedBytes, leftBytes, pct } = getPhoneStorageStats();
+    const leftKb = (leftBytes / 1024).toFixed(1), usedKb = (usedBytes / 1024).toFixed(1), maxKb = (PHONE_MAX_BYTES / 1024).toFixed(0);
+    if ($('set-storage-left')) $('set-storage-left').textContent = `${leftKb} KB free`;
+    if ($('set-storage-bar')) $('set-storage-bar').style.width = `${pct.toFixed(1)}%`;
+    if ($('set-storage-detail')) $('set-storage-detail').textContent = `${usedKb} KB used of ${maxKb} KB (${savedPhotos.length} photos)`;
+    if ($('cam-storage-mini')) $('cam-storage-mini').textContent = `${leftKb} KB`;
+}
+
+window.togglePhoneSound = () => {
+    phoneSettings.sound = !phoneSettings.sound;
+    saveSettings();
+    applyPhoneSettingsUI();
+    if (phoneSettings.sound) playPhoneTone(740, 0.09);
+};
+
+window.toggleCameraFlash = () => {
+    cameraFlashOn = !cameraFlashOn;
+    const btn = $('cam-flash-btn');
+    if (btn) {
+        btn.textContent = cameraFlashOn ? '⚡ On' : '⚡ Off';
+        btn.style.borderColor = cameraFlashOn ? '#facc15' : 'rgba(148,163,184,0.3)';
+        btn.style.color = cameraFlashOn ? '#fde047' : '#e2e8f0';
+    }
+};
+
+window.take144pPhoto = () => {
+    if (getPhoneStorageStats().leftBytes < 2500) return showStatusToast('Not enough phone storage left!', '#ef4444');
+    pendingPhotoCapture = true;
+};
+
+function capture144pFrame() {
+    lowResCtx.drawImage(canvas, 0, 0, 256, 144);
+    if (cameraFlashOn) {
+        lowResCtx.fillStyle = 'rgba(255,255,255,0.28)';
+        lowResCtx.fillRect(0, 0, 256, 144);
+    }
+    const dataUrl = lowResCanvas.toDataURL('image/jpeg', 0.42);
+    const entry = { dataUrl, day: currentDayNumber, time: dom.phoneTopTime?.textContent || '08:00 AM', weather: currentWeather };
+    savedPhotos.unshift(entry);
+    if (!savePhotos()) { savedPhotos.shift(); return; }
+    playPhoneTone(1046, 0.07, 'triangle', 0.16);
+    applyPhoneSettingsUI();
+    renderPhotosUI();
+    const thumb = $('cam-last-thumb');
+    if (thumb) { thumb.style.display = 'block'; thumb.innerHTML = `<img src="${dataUrl}" style="width:100%;height:100%;object-fit:cover;image-rendering:pixelated;">`; }
+    showStatusToast('📸 Saved 144p photo!', '#38bdf8');
+}
+
+function renderPhotosUI() {
+    const grid = $('photos-grid'), countEl = $('photos-count-text');
+    if (countEl) countEl.textContent = `${savedPhotos.length}`;
+    if (!grid) return;
+    if (!savedPhotos.length) {
+        grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;font-size:11px;padding:28px 8px;">No 144p photos saved.<br>Open <b>Camera</b> to take one!</div>`;
+        return;
+    }
+    grid.innerHTML = savedPhotos.map((p, i) => `
+        <div onclick="openPhotoViewer(${i})" style="background:rgba(30,41,59,0.85);border:1px solid rgba(148,163,184,0.22);border-radius:9px;overflow:hidden;cursor:pointer;">
+            <img src="${p.dataUrl}" alt="Photo ${i + 1}" style="width:100%;height:64px;object-fit:cover;display:block;image-rendering:pixelated;">
+            <div style="padding:3px 6px;font-size:9px;color:#cbd5e1;display:flex;justify-content:space-between;"><span>D${p.day}</span><span>${p.time}</span></div>
+        </div>
+    `).join('');
+}
+
+window.openPhotoViewer = idx => {
+    const p = savedPhotos[idx];
+    if (!p) return;
+    activePhotoIdx = idx;
+    if ($('photos-grid')) $('photos-grid').style.display = 'none';
+    if ($('photo-viewer')) $('photo-viewer').style.display = 'flex';
+    if ($('photo-viewer-img')) $('photo-viewer-img').src = p.dataUrl;
+    if ($('photo-viewer-meta')) $('photo-viewer-meta').textContent = `Day ${p.day} • ${p.time} • ${p.weather} (256×144)`;
+};
+
+window.closePhotoViewer = () => {
+    activePhotoIdx = -1;
+    if ($('photo-viewer')) $('photo-viewer').style.display = 'none';
+    if ($('photos-grid')) $('photos-grid').style.display = 'grid';
+};
+
+window.deleteActivePhoto = () => {
+    if (activePhotoIdx < 0) return;
+    savedPhotos.splice(activePhotoIdx, 1);
+    savePhotos();
+    closePhotoViewer();
+    renderPhotosUI();
+    applyPhoneSettingsUI();
+};
+
+window.clearAllPhotos = () => {
+    savedPhotos = [];
+    savePhotos();
+    closePhotoViewer();
+    renderPhotosUI();
+    applyPhoneSettingsUI();
+    showStatusToast('Cleared all saved photos', '#f59e0b');
+};
 
 function renderWalletUI() {
     if (!dom.walletBalanceText || !dom.walletTxList) return;
@@ -880,6 +1113,7 @@ function togglePhone(f) {
     phoneOpen = typeof f === 'boolean' ? f : !phoneOpen;
     if (phoneOpen && vendingOpen) closeVendingModal();
     if (dom.phoneModal) dom.phoneModal.style.display = phoneOpen ? 'flex' : 'none';
+    if (phoneOpen) applyPhoneSettingsUI();
     renderHotbarUI();
 }
 
@@ -920,6 +1154,8 @@ window.openApp = n => {
     if (targetApp) targetApp.style.display = 'flex';
     if (n === 'wallet') renderWalletUI();
     if (n === 'badges') renderBadgesUI();
+    if (n === 'photos') { closePhotoViewer(); renderPhotosUI(); }
+    if (n === 'settings' || n === 'camera') applyPhoneSettingsUI();
 };
 
 window.goHome = () => {
@@ -1425,6 +1661,15 @@ function animate() {
     updatePlayerRigAnimation(dt, horizSpeed, isRunning, player.isCrouching, player.isGrounded);
     if (typeof updateClouds === 'function') updateClouds(dt, currentWeather === 'Thunder' ? 3.2 : (currentWeather === 'Rain' ? 2.0 : 1.0));
     renderer.render(scene, camera);
+
+    if (pendingPhotoCapture) {
+        pendingPhotoCapture = false;
+        capture144pFrame();
+    } else if (phoneOpen && $('app-camera')?.style.display === 'flex' && (++viewfinderFrameSkip % 4 === 0)) {
+        lowResCtx.drawImage(canvas, 0, 0, 256, 144);
+        const pv = $('cam-live-preview');
+        if (pv) pv.src = lowResCanvas.toDataURL('image/jpeg', 0.35);
+    }
 }
 
 function startGame() {
@@ -1432,6 +1677,8 @@ function startGame() {
     renderWeatherUI();
     renderWalletUI();
     renderBadgesUI();
+    renderPhotosUI();
+    applyPhoneSettingsUI();
     if (typeof updateClouds === 'function') updateClouds(0, 1);
     animate();
 }
