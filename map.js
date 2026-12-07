@@ -3,11 +3,12 @@
  * Initializes the Three.js renderer, scene, camera, lighting, terrain, road,
  * crosswalks, sidewalks, background scenery, the Vending Machine (with visible
  * Spite, Water Bottle, Big Nac, Chips, Medkit, Bandaid, and Pregnancy Test props),
- * sidewalk trash cans, dropped used bandaids, the SE corner grave & graveyard
- * with a concrete-to-dirt transitioning path, roadside electric poles on both
- * sides of the road, 3 illuminated streetlights, a distant cell tower with a
- * sidewalk and underground cable conduit, car mesh, and sky/cloud/rain/lightning
- * visual helpers consumed by script.js.
+ * a Bus Stop shelter & sign near the west sidewalk, sidewalk trash cans, dropped
+ * used bandaids, the SE corner grave & graveyard with a concrete-to-dirt
+ * transitioning path, roadside electric poles on both sides of the road, 3
+ * illuminated streetlights, a distant cell tower with a sidewalk and underground
+ * cable conduit, car mesh, and sky/cloud/rain/lightning visual helpers consumed by
+ * script.js.
  */
 
 const canvas = document.getElementById('game-canvas');
@@ -33,6 +34,7 @@ const HALF_BORDER = 40;
 const CROSSWALK_Z = [-18, 18];
 const CROSSWALK_HALF_DEPTH = 2.2;
 const VENDING_POS = new THREE.Vector3(-5.7, 0.14, -38.5);
+const BUS_STOP_POS = new THREE.Vector3(-7.9, 0, -5.5);
 const GRAVE_POS = new THREE.Vector3(35.5, 0, 35.5);
 const CELL_TOWER_POS = new THREE.Vector3(34.0, 0, -28.0);
 const TRASH_CANS = [
@@ -816,6 +818,270 @@ const streetLampLights = [];
         maxZ: VENDING_POS.z + 0.65,
         maxY: 2.35
     });
+})();
+
+// Bus Stop Shelter & Roadside Stop Sign near West Sidewalk
+(function buildBusStop() {
+    const busStopGroup = new THREE.Group();
+    busStopGroup.position.copy(BUS_STOP_POS);
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.75 });
+    const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.35,
+        roughness: 0.1,
+        metalness: 0.15,
+        side: THREE.DoubleSide
+    });
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.75 });
+    const concreteMat = new THREE.MeshStandardMaterial({ map: walkTex(2, 2), roughness: 0.85 });
+    const poleSteelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.8 });
+
+    // Concrete waiting pad connecting seamlessly to the west sidewalk (x = -6.9 to -9.0)
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 4.2), concreteMat);
+    pad.position.set(0, 0.07, 0);
+    pad.receiveShadow = true;
+    pad.castShadow = true;
+    busStopGroup.add(pad);
+
+    // 4 Corner Support Posts (facing east toward the road)
+    const shelterW = 1.6;
+    const shelterD = 3.6;
+    const shelterH = 2.45;
+    const postOffsets = [
+        [-shelterW / 2 + 0.08, -shelterD / 2 + 0.08],
+        [shelterW / 2 - 0.08, -shelterD / 2 + 0.08],
+        [-shelterW / 2 + 0.08, shelterD / 2 - 0.08],
+        [shelterW / 2 - 0.08, shelterD / 2 - 0.08]
+    ];
+    postOffsets.forEach(([px, pz]) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, shelterH, 0.09), frameMat);
+        post.position.set(px, shelterH / 2 + 0.14, pz);
+        post.castShadow = true;
+        busStopGroup.add(post);
+    });
+
+    // Sloped Canopy Roof & Accent Trim
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(shelterW + 0.32, 0.12, shelterD + 0.32), frameMat);
+    roof.position.set(0.06, shelterH + 0.18, 0);
+    roof.rotation.z = -0.06;
+    roof.castShadow = true;
+
+    const roofBanner = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.22, shelterD + 0.26),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
+    );
+    roofBanner.position.set(shelterW / 2 + 0.18, shelterH + 0.14, 0);
+    busStopGroup.add(roof, roofBanner);
+
+    // Back & Side Tempered Glass Panels
+    const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(shelterD - 0.16, shelterH - 0.25), glassMat);
+    backGlass.rotation.y = Math.PI / 2;
+    backGlass.position.set(-shelterW / 2 + 0.08, shelterH / 2 + 0.16, 0);
+
+    const northGlass = new THREE.Mesh(new THREE.PlaneGeometry(shelterW - 0.16, shelterH - 0.25), glassMat);
+    northGlass.position.set(0, shelterH / 2 + 0.16, -shelterD / 2 + 0.08);
+
+    const southGlass = new THREE.Mesh(new THREE.PlaneGeometry(shelterW - 0.16, shelterH - 0.25), glassMat);
+    southGlass.position.set(0, shelterH / 2 + 0.16, shelterD / 2 - 0.08);
+    busStopGroup.add(backGlass, northGlass, southGlass);
+
+    // Route Map & Timetable Display Board on Back Wall
+    const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.95, 0.72), frameMat);
+    boardFrame.position.set(-shelterW / 2 + 0.13, 1.48, -0.85);
+    const boardTex = createCanvasTex(128, 160, 1, 1, (ctx, w, h) => {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(0, 0, w, 28);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText('ROUTE 404', 18, 19);
+        ctx.fillStyle = '#334155';
+        ctx.font = '11px monospace';
+        ctx.fillText('NEXT BUS: --:--', 12, 52);
+        ctx.fillText('STATUS: DELAYED', 12, 72);
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(22, 138);
+        ctx.lineTo(106, 94);
+        ctx.stroke();
+    });
+    const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.86), new THREE.MeshBasicMaterial({ map: boardTex }));
+    boardFace.rotation.y = Math.PI / 2;
+    boardFace.position.set(-shelterW / 2 + 0.165, 1.48, -0.85);
+    busStopGroup.add(boardFrame, boardFace);
+
+    // Waiting Bench inside Shelter
+    const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.07, 2.3), benchWoodMat);
+    benchSeat.position.set(-0.28, 0.62, 0.25);
+    benchSeat.castShadow = true;
+
+    const benchBack = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.42, 2.3), benchWoodMat);
+    benchBack.position.set(-0.52, 0.9, 0.25);
+    benchBack.rotation.z = 0.12;
+    benchBack.castShadow = true;
+
+    [-0.7, 0.25, 1.2].forEach(bz => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.08), frameMat);
+        leg.position.set(-0.28, 0.38, bz);
+        leg.castShadow = true;
+        busStopGroup.add(leg);
+    });
+    busStopGroup.add(benchSeat, benchBack);
+
+    // Warm Overhead Shelter Light
+    const ceilingFixture = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.05, 1.2),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.8 })
+    );
+    ceilingFixture.position.set(0.05, shelterH + 0.1, 0);
+    const shelterLight = new THREE.PointLight(0xfef08a, 0.75, 7);
+    shelterLight.position.set(0.15, shelterH - 0.1, 0);
+    busStopGroup.add(ceilingFixture, shelterLight);
+
+    // Roadside BUS STOP Sign & Octagonal STOP Sign on Curb Edge (x = -4.95 in world space)
+    const signGroup = new THREE.Group();
+    signGroup.position.set(2.95, 0.14, 2.45);
+
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 2.75, 10), poleSteelMat);
+    signPost.position.y = 1.375;
+    signPost.castShadow = true;
+    signGroup.add(signPost);
+
+    // Blue & White Rectangular "BUS STOP" Sign on Top
+    const busSignTex = createCanvasTex(128, 192, 1, 1, (ctx, w, h) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(14, 14, w - 28, 92);
+        // Simple bus icon
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillRect(32, 28, 64, 52);
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillRect(38, 34, 24, 20);
+        ctx.fillRect(66, 34, 24, 20);
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(44, 82, 7, 0, Math.PI * 2);
+        ctx.arc(84, 82, 7, 0, Math.PI * 2);
+        ctx.fill();
+        // Text
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('BUS', w / 2, 142);
+        ctx.fillText('STOP', w / 2, 172);
+    });
+    const busPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.62, 0.03),
+        new THREE.MeshStandardMaterial({ map: busSignTex, roughness: 0.35 })
+    );
+    busPlate.position.set(0, 2.45, 0);
+    busPlate.castShadow = true;
+    signGroup.add(busPlate);
+
+    // Red Octagonal "STOP" Sign Mounted Below
+    const stopSignTex = createCanvasTex(256, 256, 1, 1, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        const cx = w / 2, cy = h / 2, r = 118;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(Math.PI / 8);
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            const px = Math.cos(a) * r;
+            const py = Math.sin(a) * r;
+            i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+
+        ctx.beginPath();
+        const rInner = 106;
+        for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            const px = Math.cos(a) * rInner;
+            const py = Math.sin(a) * rInner;
+            i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#dc2626';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 64px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('STOP', cx, cy + 4);
+    });
+    const stopOctagon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.03, 8),
+        [
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5, roughness: 0.4 }),
+            new THREE.MeshStandardMaterial({ map: stopSignTex, roughness: 0.35 }),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5, roughness: 0.4 })
+        ]
+    );
+    stopOctagon.rotation.x = Math.PI / 2;
+    stopOctagon.rotation.y = Math.PI / 8;
+    stopOctagon.position.set(0, 1.72, 0);
+    stopOctagon.castShadow = true;
+    signGroup.add(stopOctagon);
+
+    busStopGroup.add(signGroup);
+    scene.add(busStopGroup);
+
+    // Colliders for Shelter Walls, Bench & Sign Post
+    colliders.push(
+        // Shelter back wall
+        {
+            minX: BUS_STOP_POS.x - shelterW / 2 - 0.05,
+            maxX: BUS_STOP_POS.x - shelterW / 2 + 0.22,
+            minZ: BUS_STOP_POS.z - shelterD / 2,
+            maxZ: BUS_STOP_POS.z + shelterD / 2,
+            maxY: shelterH + 0.25
+        },
+        // Shelter north side wall
+        {
+            minX: BUS_STOP_POS.x - shelterW / 2,
+            maxX: BUS_STOP_POS.x + shelterW / 2,
+            minZ: BUS_STOP_POS.z - shelterD / 2 - 0.05,
+            maxZ: BUS_STOP_POS.z - shelterD / 2 + 0.2,
+            maxY: shelterH + 0.25
+        },
+        // Shelter south side wall
+        {
+            minX: BUS_STOP_POS.x - shelterW / 2,
+            maxX: BUS_STOP_POS.x + shelterW / 2,
+            minZ: BUS_STOP_POS.z + shelterD / 2 - 0.2,
+            maxZ: BUS_STOP_POS.z + shelterD / 2 + 0.05,
+            maxY: shelterH + 0.25
+        },
+        // Bench seat (player can step/sit on top)
+        {
+            minX: BUS_STOP_POS.x - 0.55,
+            maxX: BUS_STOP_POS.x + 0.02,
+            minZ: BUS_STOP_POS.z - 0.9,
+            maxZ: BUS_STOP_POS.z + 1.4,
+            maxY: 0.66
+        },
+        // Roadside bus stop / stop sign post
+        {
+            minX: BUS_STOP_POS.x + 2.95 - 0.16,
+            maxX: BUS_STOP_POS.x + 2.95 + 0.16,
+            minZ: BUS_STOP_POS.z + 2.45 - 0.16,
+            maxZ: BUS_STOP_POS.z + 2.45 + 0.16,
+            maxY: 2.85
+        }
+    );
 })();
 
 // 3 Sidewalk Trash Cans & Dropped Used Bandaids
