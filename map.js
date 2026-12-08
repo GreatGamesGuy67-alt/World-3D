@@ -883,6 +883,191 @@ const streetLampLights = [];
         }
     );
 })();
+// Detailed Rooftop Rubber Duck (Sits on top of Quick Stop roof at y = 3.52)
+(function buildRooftopRubberDuck() {
+    const duckGroup = new THREE.Group();
+    duckGroup.position.set(-12.4, 3.52, -36.6);
+    duckGroup.rotation.y = Math.PI / 3;
+
+    const vinylYellowMat = new THREE.MeshStandardMaterial({ color: 0xffd60a, roughness: 0.25, metalness: 0.05 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xffe55c, roughness: 0.3 });
+    const beakOrangeMat = new THREE.MeshStandardMaterial({ color: 0xff6b00, roughness: 0.25, metalness: 0.05 });
+    const innerMouthMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.6 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15 });
+    const irisBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.15 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x050811 });
+
+    // 1. Lathe-Sculpted Body
+    const bodyPts = [
+        new THREE.Vector2(0.00, 0.000),
+        new THREE.Vector2(0.16, 0.002),
+        new THREE.Vector2(0.22, 0.035),
+        new THREE.Vector2(0.255, 0.105),
+        new THREE.Vector2(0.260, 0.175),
+        new THREE.Vector2(0.235, 0.245),
+        new THREE.Vector2(0.185, 0.305),
+        new THREE.Vector2(0.125, 0.345),
+        new THREE.Vector2(0.095, 0.368),
+        new THREE.Vector2(0.00, 0.372)
+    ];
+    const bodyGeo = new THREE.LatheGeometry(bodyPts, 28);
+    bodyGeo.scale(1.0, 1.0, 1.32);
+    const bodyMesh = new THREE.Mesh(bodyGeo, vinylYellowMat);
+    bodyMesh.castShadow = true;
+    duckGroup.add(bodyMesh);
+
+    // Chest contour
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.175, 20, 16), bellyMat);
+    chest.scale.set(1.05, 0.95, 1.15);
+    chest.position.set(0, 0.185, 0.165);
+    duckGroup.add(chest);
+
+    // 2. Layered Tail Plumes
+    const tailGroup = new THREE.Group();
+    tailGroup.position.set(0, 0.235, -0.27);
+    tailGroup.rotation.x = -0.68;
+
+    const mainTail = new THREE.Mesh(new THREE.ConeGeometry(0.135, 0.25, 18), vinylYellowMat);
+    mainTail.scale.set(1.15, 1.0, 0.65);
+    tailGroup.add(mainTail);
+
+    [-1, 1].forEach(side => {
+        const subTail = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.18, 14), vinylYellowMat);
+        subTail.scale.set(1.0, 1.0, 0.55);
+        subTail.position.set(side * 0.065, -0.03, 0.025);
+        subTail.rotation.set(0.15, side * -0.25, side * -0.28);
+        tailGroup.add(subTail);
+    });
+    duckGroup.add(tailGroup);
+
+    // 3. Multi-Layered Feather Wings
+    [-1, 1].forEach(side => {
+        const wingGroup = new THREE.Group();
+        wingGroup.position.set(side * 0.242, 0.195, -0.02);
+        wingGroup.rotation.set(0.14, side * -0.16, side * -0.18);
+
+        const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 14), vinylYellowMat);
+        shoulder.scale.set(0.32, 0.72, 1.45);
+        wingGroup.add(shoulder);
+
+        for (let f = 0; f < 4; f++) {
+            const feather = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 10), bellyMat);
+            feather.scale.set(0.28, 0.42, 1.35);
+            feather.position.set(side * 0.012, 0.032 - f * 0.024, -0.085 - f * 0.032);
+            feather.rotation.x = -0.12 - f * 0.06;
+            wingGroup.add(feather);
+        }
+        duckGroup.add(wingGroup);
+    });
+
+    // 4. Neck Collar Ring
+    const neckCollar = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.014, 10, 20), vinylYellowMat);
+    neckCollar.rotation.x = Math.PI / 2;
+    neckCollar.position.set(0, 0.362, 0.145);
+    duckGroup.add(neckCollar);
+
+    // 5. Head, Cheeks, Hair Tuft, Eyes & Split Beak
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.485, 0.165);
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.168, 24, 20), vinylYellowMat);
+    cranium.scale.set(1.02, 1.04, 1.08);
+    cranium.castShadow = true;
+    headGroup.add(cranium);
+
+    // Cheeks & Brow Ridges
+    [-1, 1].forEach(side => {
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.068, 14, 12), bellyMat);
+        cheek.scale.set(0.85, 0.78, 1.0);
+        cheek.position.set(side * 0.105, -0.038, 0.095);
+        headGroup.add(cheek);
+
+        const brow = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.009, 8, 12, Math.PI * 0.85), vinylYellowMat);
+        brow.position.set(side * 0.088, 0.062, 0.132);
+        brow.rotation.set(-0.25, side * 0.42, side * -0.15);
+        headGroup.add(brow);
+    });
+
+    // 3-Curl Hair Tuft
+    [
+        { x: 0.00, y: 0.175, z: -0.01, sx: 0.028, sy: 0.065, sz: 0.055, rx: -0.45, rz: 0.00 },
+        { x: -0.026, y: 0.165, z: -0.035, sx: 0.022, sy: 0.052, sz: 0.045, rx: -0.62, rz: 0.28 },
+        { x: 0.026, y: 0.165, z: -0.035, sx: 0.022, sy: 0.052, sz: 0.045, rx: -0.62, rz: -0.28 }
+    ].forEach(t => {
+        const curl = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 10), vinylYellowMat);
+        curl.scale.set(t.sx, t.sy, t.sz);
+        curl.position.set(t.x, t.y, t.z);
+        curl.rotation.set(t.rx, 0, t.rz);
+        headGroup.add(curl);
+    });
+
+    // Multi-Layered Eyes (Sclera, Blue Iris, Pupil & Catchlights)
+    [-1, 1].forEach(side => {
+        const eyeSocket = new THREE.Group();
+        eyeSocket.position.set(side * 0.092, 0.032, 0.132);
+        eyeSocket.rotation.set(-0.14, side * 0.48, 0);
+
+        const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 14), whiteMat);
+        sclera.scale.set(0.92, 1.12, 0.52);
+
+        const iris = new THREE.Mesh(new THREE.SphereGeometry(0.025, 14, 12), irisBlueMat);
+        iris.scale.set(0.92, 1.10, 0.48);
+        iris.position.z = 0.006;
+
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 10), pupilMat);
+        pupil.scale.set(0.92, 1.08, 0.45);
+        pupil.position.z = 0.010;
+
+        const catchMain = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 8, 8), whiteMat);
+        catchMain.position.set(side * -0.007, 0.009, 0.017);
+
+        const catchSub = new THREE.Mesh(new THREE.SphereGeometry(0.003, 8, 8), whiteMat);
+        catchSub.position.set(side * 0.006, -0.006, 0.0165);
+
+        eyeSocket.add(sclera, iris, pupil, catchMain, catchSub);
+        headGroup.add(eyeSocket);
+    });
+
+    // Upper & Lower Bill with Mouth Seam & Nostrils
+    const beakGroup = new THREE.Group();
+    beakGroup.position.set(0, -0.032, 0.165);
+
+    const upperBill = new THREE.Mesh(new THREE.SphereGeometry(0.088, 20, 14), beakOrangeMat);
+    upperBill.scale.set(1.28, 0.44, 1.52);
+    upperBill.position.set(0, 0.014, 0.055);
+    upperBill.rotation.x = 0.08;
+
+    const billBridge = new THREE.Mesh(new THREE.SphereGeometry(0.048, 14, 10), beakOrangeMat);
+    billBridge.scale.set(0.85, 0.55, 1.45);
+    billBridge.position.set(0, 0.028, 0.038);
+    billBridge.rotation.x = 0.18;
+
+    const lowerBill = new THREE.Mesh(new THREE.SphereGeometry(0.072, 18, 12), beakOrangeMat);
+    lowerBill.scale.set(1.16, 0.36, 1.32);
+    lowerBill.position.set(0, -0.012, 0.042);
+    lowerBill.rotation.x = -0.05;
+
+    const mouthSeam = new THREE.Mesh(new THREE.TorusGeometry(0.076, 0.005, 8, 18, Math.PI * 0.92), innerMouthMat);
+    mouthSeam.rotation.x = Math.PI / 2;
+    mouthSeam.rotation.z = -Math.PI * 0.46;
+    mouthSeam.scale.set(1.22, 1.45, 1.0);
+    mouthSeam.position.set(0, 0.002, 0.048);
+
+    [-0.028, 0.028].forEach(nx => {
+        const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 8), innerMouthMat);
+        nostril.scale.set(0.75, 0.55, 1.45);
+        nostril.position.set(nx, 0.044, 0.058);
+        nostril.rotation.y = nx > 0 ? -0.22 : 0.22;
+        beakGroup.add(nostril);
+    });
+
+    beakGroup.add(upperBill, billBridge, lowerBill, mouthSeam);
+    headGroup.add(beakGroup);
+
+    duckGroup.add(headGroup);
+    scene.add(duckGroup);
+})();
+
 // Roadside "WallMert" Billboard (East Side of Road)
 // Roadside "WallMert" Billboard (East Side of Road)
 (function buildWallMertBillboard() {
