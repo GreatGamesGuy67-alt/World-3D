@@ -33,7 +33,7 @@ const PLATFORM_SIZE = 80;
 const HALF_BORDER = 40;
 const CROSSWALK_Z = [-18, 18];
 const CROSSWALK_HALF_DEPTH = 2.2;
-const VENDING_POS = new THREE.Vector3(-5.7, 0.14, -38.5);
+const VENDING_POS = new THREE.Vector3(-8.4, 0.14, -36.8);
 const BUS_STOP_POS = new THREE.Vector3(-7.9, 0, -5.5);
 const GRAVE_POS = new THREE.Vector3(35.5, 0, 35.5);
 const CELL_TOWER_POS = new THREE.Vector3(34.0, 0, -28.0);
@@ -680,12 +680,160 @@ const streetLampLights = [];
         { minX: CELL_TOWER_POS.x - fHalf - 0.15, maxX: CELL_TOWER_POS.x - fHalf + 0.15, minZ: CELL_TOWER_POS.z + 0.75, maxZ: CELL_TOWER_POS.z + fHalf, maxY: fHeight + 0.1 }
     );
 })();
+// Small Gas Station & Convenience Store (West Side, North End)
+(function buildGasStation() {
+    const gs = new THREE.Group();
+    const gsX = -11.6;
+    const gsZ = -35.0;
+    gs.position.set(gsX, 0, gsZ);
 
+    const concreteMat = new THREE.MeshStandardMaterial({ map: walkTex(4, 5), roughness: 0.85 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.75 });
+    const trimRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    const trimBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 });
+    const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.6 });
+    const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        transparent: true,
+        opacity: 0.42,
+        roughness: 0.1
+    });
+
+    // 1. Concrete Apron connecting flush to West Sidewalk (x = -14.7 to -6.9, z = -39.5 to -30.5)
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.14, 9.0), concreteMat);
+    apron.position.set(0.8, 0.07, 0);
+    apron.receiveShadow = true;
+    apron.castShadow = true;
+    gs.add(apron);
+
+    // 2. Convenience Store Building (Back-West side of apron: world x = -14.5 to -11.1)
+    const storeW = 3.4, storeD = 7.4, storeH = 3.2, storeX = -1.2;
+    const storeBody = new THREE.Mesh(new THREE.BoxGeometry(storeW, storeH, storeD), wallMat);
+    storeBody.position.set(storeX, storeH / 2 + 0.14, 0);
+    storeBody.castShadow = true;
+    storeBody.receiveShadow = true;
+
+    // Roof & Red Fascia Stripe
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(storeW + 0.3, 0.18, storeD + 0.3), darkMetalMat);
+    roof.position.set(storeX, storeH + 0.23, 0);
+    roof.castShadow = true;
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(storeW + 0.34, 0.28, storeD + 0.34), trimRedMat);
+    stripe.position.set(storeX, storeH + 0.04, 0);
+
+    // Storefront Door & Glass Window (facing East toward road)
+    const frontX = storeX + storeW / 2 + 0.01;
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.1, 1.1), darkMetalMat);
+    doorFrame.position.set(frontX, 1.19, 1.2);
+    const doorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.95), glassMat);
+    doorGlass.rotation.y = Math.PI / 2;
+    doorGlass.position.set(frontX + 0.035, 1.19, 1.2);
+
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 2.2), darkMetalMat);
+    winFrame.position.set(frontX, 1.55, -0.7);
+    const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 1.2), glassMat);
+    winGlass.rotation.y = Math.PI / 2;
+    winGlass.position.set(frontX + 0.035, 1.55, -0.7);
+
+    // "QUICK STOP" Sign on Storefront
+    const signTex = createCanvasTex(256, 64, 1, 1, (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('QUICK STOP', w / 2, h / 2 + 2);
+    });
+    const storeSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.55, 2.6),
+        new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    storeSign.position.set(frontX + 0.04, 2.75, 0.2);
+
+    gs.add(storeBody, roof, stripe, doorFrame, doorGlass, winFrame, winGlass, storeSign);
+
+    // 3. Lit Fuel Canopy & Single Gas Pump Island (local x = 2.6 -> world x = -9.0, clear of pole at -7.25)
+    const canopyX = 2.6, canopyH = 3.6;
+    const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.22, 6.2), wallMat);
+    canopyRoof.position.set(canopyX, canopyH, 0);
+    canopyRoof.castShadow = true;
+
+    const canopyTrim = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.24, 6.28), trimBlueMat);
+    canopyTrim.position.set(canopyX, canopyH + 0.14, 0);
+
+    // 2 Support Pillars + Concrete Pump Island + Gas Pump
+    [-2.2, 2.2].forEach(pz => {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, canopyH, 10), wallMat);
+        pillar.position.set(canopyX, canopyH / 2 + 0.14, pz);
+        pillar.castShadow = true;
+        gs.add(pillar);
+    });
+
+    const pumpIsland = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 2.4), concreteMat);
+    pumpIsland.position.set(canopyX, 0.23, 0);
+
+    const pumpBody = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.45, 0.65), trimRedMat);
+    pumpBody.position.set(canopyX, 1.04, 0);
+    pumpBody.castShadow = true;
+    const pumpScreen = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.35, 0.45), darkMetalMat);
+    pumpScreen.position.set(canopyX, 1.38, 0);
+
+    const canopyLight = new THREE.PointLight(0xe0f2fe, 1.1, 11);
+    canopyLight.position.set(canopyX, canopyH - 0.25, 0);
+
+    gs.add(canopyRoof, canopyTrim, pumpIsland, pumpBody, pumpScreen, canopyLight);
+    scene.add(gs);
+
+    // 4. Colliders (Walkable Apron, Store Building, Pump Island & Canopy Pillars)
+    colliders.push(
+        // Walkable concrete forecourt pad (matches sidewalk height y = 0.14)
+        {
+            minX: gsX + 0.8 - 3.9,
+            maxX: gsX + 0.8 + 3.9,
+            minZ: gsZ - 4.5,
+            maxZ: gsZ + 4.5,
+            maxY: 0.14
+        },
+        // Convenience store walls
+        {
+            minX: gsX + storeX - storeW / 2,
+            maxX: gsX + storeX + storeW / 2,
+            minZ: gsZ - storeD / 2,
+            maxZ: gsZ + storeD / 2,
+            maxY: storeH + 0.35
+        },
+        // Gas pump island
+        {
+            minX: gsX + canopyX - 0.48,
+            maxX: gsX + canopyX + 0.48,
+            minZ: gsZ - 1.25,
+            maxZ: gsZ + 1.25,
+            maxY: 1.85
+        },
+        // North canopy pillar
+        {
+            minX: gsX + canopyX - 0.18,
+            maxX: gsX + canopyX + 0.18,
+            minZ: gsZ - 2.38,
+            maxZ: gsZ - 2.02,
+            maxY: canopyH + 0.2
+        },
+        // South canopy pillar (fixed maxZ typo)
+        {
+            minX: gsX + canopyX - 0.18,
+            maxX: gsX + canopyX + 0.18,
+            minZ: gsZ + 2.02,
+            maxZ: gsZ + 2.38,
+            maxY: canopyH + 0.2
+        }
+    );
+})();
 // Vending Machine on West Sidewalk (Facing East toward Road)
 (function buildVendingMachine() {
     const vm = new THREE.Group();
     vm.position.copy(VENDING_POS);
-    vm.rotation.y = 0;
+    vm.rotation.y = Math.PI / 2;
 
     const cabinetMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.35 });
     const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
