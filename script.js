@@ -141,6 +141,61 @@ try{const s=JSON.parse(localStorage.getItem(SETTINGS_KEY));if(s)phoneSettings={b
 const saveSettings=()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(phoneSettings));}catch(e){}},savePhotos=()=>{try{localStorage.setItem(PHOTOS_KEY,JSON.stringify(savedPhotos));return true;}catch(e){showStatusToast('Phone storage full!','#ef4444');return false;}};
 function playPhoneTone(freq=880,dur=.08,type='sine',vol=.14){if(!phoneSettings.sound)return;try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();const osc=audioCtx.createOscillator(),gn=audioCtx.createGain();osc.type=type;osc.frequency.setValueAtTime(freq,audioCtx.currentTime);gn.gain.setValueAtTime(vol,audioCtx.currentTime);gn.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+dur);osc.connect(gn);gn.connect(audioCtx.destination);osc.start();osc.stop(audioCtx.currentTime+dur);}catch(e){}}
 const directStrikeState={pending:false,timer:0,chance:.045,transformerChance:.015};let audioCtx=null;
+function playFootstepSound(surface = 'concrete', isRunning = false) {
+  if (typeof phoneSettings !== 'undefined' && !phoneSettings.sound) return;
+  try {
+    const ctx = (typeof audioCtx !== 'undefined' && audioCtx)
+      ? audioCtx
+      : (window._stepAudioCtx = window._stepAudioCtx || new (window.AudioContext || window.webkitAudioContext)());
+    if (ctx.state === 'suspended') ctx.resume();
+
+    const now = ctx.currentTime;
+    const isGrass = surface === 'grass';
+    const dur = isGrass ? 0.095 : 0.065;
+    const pitchJitter = 0.9 + Math.random() * 0.2;
+
+    // 1. Filtered noise burst for shoe texture / scuff
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * (isGrass ? 0.032 : 0.018)));
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = isGrass ? 'bandpass' : 'lowpass';
+    filter.frequency.setValueAtTime((isGrass ? 1500 : 650) * pitchJitter, now);
+    if (isGrass) filter.Q.value = 1.4;
+
+    const noiseGain = ctx.createGain();
+    const vol = isRunning ? 0.16 : 0.09;
+    noiseGain.gain.setValueAtTime(vol, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 2. Subtle low thump for heel impact
+    const osc = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime((isGrass ? 95 : 135) * pitchJitter, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.055);
+
+    thumpGain.gain.setValueAtTime(vol * 0.9, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+
+    osc.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  } catch (e) {}
+}
 function playThunderSound(direct=false){if(!phoneSettings.sound)return;try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();const dur=direct?2.8:2.2,len=audioCtx.sampleRate*dur,buf=audioCtx.createBuffer(1,len,audioCtx.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(audioCtx.sampleRate*(direct?.95:.75)));const src=audioCtx.createBufferSource(),flt=audioCtx.createBiquadFilter(),gn=audioCtx.createGain();src.buffer=buf;flt.type='lowpass';flt.frequency.setValueAtTime(direct?480:190,audioCtx.currentTime);flt.frequency.exponentialRampToValueAtTime(45,audioCtx.currentTime+dur);gn.gain.setValueAtTime(direct?.75:.45,audioCtx.currentTime);gn.gain.exponentialRampToValueAtTime(.01,audioCtx.currentTime+dur);src.connect(flt);flt.connect(gn);gn.connect(audioCtx.destination);src.start();}catch(e){}}
 const isNearCellTower=()=>Math.hypot(player.position.x-_cellTowerPos.x,player.position.z-_cellTowerPos.z)<=TOWER_ROD_RADIUS;
 function triggerLightningStrike(targetPlayer=false){
@@ -325,6 +380,11 @@ player.currentHeight=THREE.MathUtils.lerp(player.currentHeight,player.isCrouchin
 const floor=player.groundY+player.currentHeight;if(player.position.y<=floor){player.position.y=floor;player.velocity.y=0;player.isGrounded=true;}else player.isGrounded=false;
 if(isRunning){player.stamina=Math.max(0,player.stamina-22*dt);player.staminaRegenDelay=.2;}else if(!player.isGrounded)player.staminaRegenDelay=Math.max(player.staminaRegenDelay,.2);else if(!wantsRun){if(player.staminaRegenDelay>0)player.staminaRegenDelay=Math.max(0,player.staminaRegenDelay-dt);else player.stamina=Math.min(player.maxStamina,player.stamina+16*dt);}
 const activeBob=isMoving&&player.isGrounded;bobState.weight=THREE.MathUtils.lerp(bobState.weight,activeBob?1:0,Math.min(1,12*dt));if(activeBob)bobState.phase+=dt*(isRunning?14.5:(player.isCrouching?6.5:9));else if(bobState.weight<.02)bobState.phase=0;
+const footstepBeat=Math.floor(bobState.phase/Math.PI);
+if(activeBob&&footstepBeat!==lastFootstepBeat){
+  playFootstepSound('concrete',isRunning);
+}
+lastFootstepBeat=footstepBeat;
 const bobAmp=(isRunning?.075:(player.isCrouching?.022:.042))*bobState.weight,bobY=Math.abs(Math.sin(bobState.phase))*bobAmp,bobSide=Math.cos(bobState.phase)*bobAmp*.65;
 camera.rotation.set(player.pitch+Math.sin(bobState.phase*2)*bobAmp*.12,player.yaw,Math.cos(bobState.phase)*bobAmp*.18,'YXZ');
 camera.position.set(player.position.x-sinY*.14+cosY*bobSide,player.position.y+bobY,player.position.z-cosY*.14-sinY*bobSide);
