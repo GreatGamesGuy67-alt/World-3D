@@ -17,6 +17,9 @@ A 3D survival comedy game. You are dropped into a peaceful field beside a two-la
   * **Weather:** View live temperature, wind speed, and a 7-day forecast to spot upcoming thunderstorms.
   * **Wallet:** Start with **$20.00** and earn **+$0.25** every time you throw away used bandaids instead of littering.
   * **Badges:** View all **8** unlockable badges and their requirements.
+  * **settings:** Check Settings and storage.
+  * **photos:** Check Your Photos.
+  * **Camera:** Real In-Game Camera.
 * **Heal Up & Clean Up:**
   * **Medkit:** Spawns in the corner of the map (`+20 HP`, 30-second respawn) and can be stored in your hotbar.
   * **Bandaids:** Heal **`+5 HP`** or add **`+2s`** to your bleed-out timer. After 60 seconds, used bandaids fall off onto the ground—picking them up turns them into **Trash**, which slowly drains your health until you throw it away.
@@ -58,9 +61,9 @@ A 3D survival comedy game. You are dropped into a peaceful field beside a two-la
 
 ---
 
-## Age Rating: 16+
+## Age Rating: 16+ (Self-Rated)
 
-This game is rated **16+** for dark slapstick humor and mature themes, including:
-* **Self-Harm & Dark Themes:** Options to discard your own internal organ (`Throw Away Your Own Kidney`) or end a bleed-out timer early at your grave (`Accept Fate` / `depression` badge).
+This game is intended for players **ages 16 and up** due to dark slapstick humor and mature themes:
+* **Self-Harm & Dark Themes:** Options to discard your own internal organ (`Throw Away Your Own Kidney`) or end a bleed-out timer early at your grave (`End Yourself Early` / `depression` badge).
 * **Cartoon Injury & Death:** Vehicle collisions, critical injury bleed-out timers, lightning strikes, and grave-digging rebirths.
-* **Crude Humor:** Handling dirty, health-draining used bandages (`Trash`).
+* **Mature Items:** A pregnancy test.
