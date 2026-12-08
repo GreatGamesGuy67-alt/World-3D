@@ -884,6 +884,7 @@ const streetLampLights = [];
     );
 })();
 // Roadside "WallMert" Billboard (East Side of Road)
+// Roadside "WallMert" Billboard (East Side of Road)
 (function buildWallMertBillboard() {
     const bb = new THREE.Group();
     const bbX = 11.5;
@@ -895,7 +896,7 @@ const streetLampLights = [];
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.5 });
     const lightFixtureMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0xfef08a, emissiveIntensity: 0.7 });
 
-    // 2 Tall Steel Support Columns + Crossbeam
+    // 2 Tall Steel Support Columns
     [-2.1, 2.1].forEach(px => {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 6.4, 10), steelPostMat);
         post.position.set(px, 3.2, -0.15);
@@ -935,13 +936,13 @@ const streetLampLights = [];
         ctx.textBaseline = 'middle';
         ctx.fillText('WallMert', 34, 96);
 
-        // Yellow Sparkburst Logo next to text
+        // Orange Sparkburst Logo (5 rays) next to text
         const sx = 415, sy = 94;
-        ctx.strokeStyle = '#ffc220';
+        ctx.strokeStyle = '#f97316';
         ctx.lineWidth = 11;
         ctx.lineCap = 'round';
-        for (let i = 0; i < 6; i++) {
-            const ang = (i * Math.PI) / 3;
+        for (let i = 0; i < 5; i++) {
+            const ang = (i * Math.PI * 2) / 5 - Math.PI / 2;
             ctx.beginPath();
             ctx.moveTo(sx + Math.cos(ang) * 14, sy + Math.sin(ang) * 14);
             ctx.lineTo(sx + Math.cos(ang) * 36, sy + Math.sin(ang) * 36);
@@ -980,16 +981,21 @@ const streetLampLights = [];
     bb.add(backing, catwalk, adFace, bbLight);
     scene.add(bb);
 
-    // Solid collider around the billboard base footprint
-    colliders.push({
-        minX: bbX - 0.6,
-        maxX: bbX + 0.6,
-        minZ: bbZ - 2.4,
-        maxZ: bbZ + 2.4,
-        maxY: 6.8
+    // Individual colliders for each steel post (leaves space between them open to walk under)
+    const rotY = bb.rotation.y;
+    [-2.1, 2.1].forEach(lx => {
+        const worldPostX = bbX + lx * Math.cos(rotY) - (-0.15) * Math.sin(rotY);
+        const worldPostZ = bbZ - lx * Math.sin(rotY) + (-0.15) * Math.cos(rotY);
+        colliders.push({
+            minX: worldPostX - 0.28,
+            maxX: worldPostX + 0.28,
+            minZ: worldPostZ - 0.28,
+            maxZ: worldPostZ + 0.28,
+            maxY: 6.8
+        });
     });
 })();
-// Vending Machine on West Sidewalk (Facing East toward Road)
+
 (function buildVendingMachine() {
     const vm = new THREE.Group();
     vm.position.copy(VENDING_POS);
