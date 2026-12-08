@@ -783,6 +783,52 @@ const streetLampLights = [];
     canopyLight.position.set(canopyX, canopyH - 0.25, 0);
 
     gs.add(canopyRoof, canopyTrim, pumpIsland, pumpBody, pumpScreen, canopyLight);
+        // 3b. Sloped-Top "ICE" Merchandiser Cooler beside the Vending Machine
+    const iceGroup = new THREE.Group();
+    const iceLocalX = 0.92; // Flush against storefront wall (frontX = 0.51, half-depth = 0.4)
+    const iceLocalZ = -2.85;
+    iceGroup.position.set(iceLocalX, 0.14, iceLocalZ);
+
+    const iceBodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.2 });
+    const iceLidMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.3 });
+
+    const iceCabinet = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.92, 1.35), iceBodyMat);
+    iceCabinet.position.y = 0.46;
+    iceCabinet.castShadow = true;
+    iceCabinet.receiveShadow = true;
+
+    // Angled top freezer door & chrome handle
+    const iceLid = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.08, 1.38), iceLidMat);
+    iceLid.position.set(0.02, 0.94, 0);
+    iceLid.rotation.z = -0.14;
+    iceLid.castShadow = true;
+
+    const iceHandle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.42), darkMetalMat);
+    iceHandle.position.set(0.36, 0.95, 0);
+
+    // "ICE" Decal on Front Facing East (+X)
+    const iceTex = createCanvasTex(192, 96, 1, 1, (ctx, w, h) => {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(6, 6, w - 12, h - 12);
+        ctx.fillStyle = '#0284c7';
+        ctx.font = 'bold 54px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('ICE', w / 2, h / 2 + 4);
+    });
+    const iceDecal = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.18, 0.62),
+        new THREE.MeshBasicMaterial({ map: iceTex })
+    );
+    iceDecal.rotation.y = Math.PI / 2;
+    iceDecal.position.set(0.415, 0.48, 0);
+
+    iceGroup.add(iceCabinet, iceLid, iceHandle, iceDecal);
+    gs.add(iceGroup);
+
     scene.add(gs);
 
     // 4. Colliders (Walkable Apron, Store Building, Pump Island & Canopy Pillars)
@@ -819,6 +865,14 @@ const streetLampLights = [];
             maxZ: gsZ - 2.02,
             maxY: canopyH + 0.2
         },
+                // Ice cooler box
+        {
+            minX: gsX + iceLocalX - 0.42,
+            maxX: gsX + iceLocalX + 0.42,
+            minZ: gsZ + iceLocalZ - 0.68,
+            maxZ: gsZ + iceLocalZ + 0.68,
+            maxY: 1.15
+        },
         // South canopy pillar (fixed maxZ typo)
         {
             minX: gsX + canopyX - 0.18,
@@ -828,6 +882,112 @@ const streetLampLights = [];
             maxY: canopyH + 0.2
         }
     );
+})();
+// Roadside "WallMert" Billboard (East Side of Road)
+(function buildWallMertBillboard() {
+    const bb = new THREE.Group();
+    const bbX = 11.5;
+    const bbZ = -12.0;
+    bb.position.set(bbX, 0, bbZ);
+    bb.rotation.y = -Math.PI / 2 + 0.28; // Faces west toward the road, angled slightly north
+
+    const steelPostMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.75 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6, metalness: 0.5 });
+    const lightFixtureMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0xfef08a, emissiveIntensity: 0.7 });
+
+    // 2 Tall Steel Support Columns + Crossbeam
+    [-2.1, 2.1].forEach(px => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 6.4, 10), steelPostMat);
+        post.position.set(px, 3.2, -0.15);
+        post.castShadow = true;
+        bb.add(post);
+    });
+
+    // Billboard Backing Frame & Catwalk Ledge
+    const boardW = 6.4;
+    const boardH = 3.1;
+    const boardY = 5.4;
+
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.24, boardH + 0.24, 0.22), frameMat);
+    backing.position.set(0, boardY, 0);
+    backing.castShadow = true;
+
+    const catwalk = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.4, 0.08, 0.55), steelPostMat);
+    catwalk.position.set(0, boardY - boardH / 2 - 0.14, 0.25);
+
+    // Procedural "WallMert" Ad Canvas
+    const adTex = createCanvasTex(512, 256, 1, 1, (ctx, w, h) => {
+        // Blue gradient background
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#004c91');
+        grad.addColorStop(1, '#0071ce');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Yellow accent wave banner at bottom
+        ctx.fillStyle = '#ffc220';
+        ctx.fillRect(0, h - 54, w, 54);
+
+        // "WallMert" Title Text
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 74px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('WallMert', 34, 96);
+
+        // Yellow Sparkburst Logo next to text
+        const sx = 415, sy = 94;
+        ctx.strokeStyle = '#ffc220';
+        ctx.lineWidth = 11;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 6; i++) {
+            const ang = (i * Math.PI) / 3;
+            ctx.beginPath();
+            ctx.moveTo(sx + Math.cos(ang) * 14, sy + Math.sin(ang) * 14);
+            ctx.lineTo(sx + Math.cos(ang) * 36, sy + Math.sin(ang) * 36);
+            ctx.stroke();
+        }
+
+        // Tagline & Bottom Banner
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.fillText('Save Money. Live Better-ish.', 38, 158);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('EXIT 404  •  OPEN 24 HOURS  •  GROCERIES & TIRES', w / 2, h - 26);
+    });
+
+    const adFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(boardW, boardH),
+        new THREE.MeshStandardMaterial({ map: adTex, roughness: 0.45 })
+    );
+    adFace.position.set(0, boardY, 0.12);
+
+    // 3 Overhead Floodlights illuminating the billboard at night
+    [-2.0, 0, 2.0].forEach(lx => {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.55), frameMat);
+        arm.position.set(lx, boardY + boardH / 2 + 0.12, 0.25);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.18), lightFixtureMat);
+        lamp.position.set(lx, boardY + boardH / 2 + 0.1, 0.5);
+        bb.add(arm, lamp);
+    });
+
+    const bbLight = new THREE.PointLight(0xfef9c3, 1.1, 12);
+    bbLight.position.set(0, boardY + 0.4, 1.4);
+
+    bb.add(backing, catwalk, adFace, bbLight);
+    scene.add(bb);
+
+    // Solid collider around the billboard base footprint
+    colliders.push({
+        minX: bbX - 0.6,
+        maxX: bbX + 0.6,
+        minZ: bbZ - 2.4,
+        maxZ: bbZ + 2.4,
+        maxY: 6.8
+    });
 })();
 // Vending Machine on West Sidewalk (Facing East toward Road)
 (function buildVendingMachine() {
