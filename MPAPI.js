@@ -14,11 +14,11 @@
   'p_' + (crypto.randomUUID
     ? crypto.randomUUID()
     : Math.random().toString(36).slice(2) + Date.now().toString(36)),
-      })(),
+  
     username: localStorage.getItem('sandbox3d_mp_name') || 'Player',
     _pollTimer: null,
     _inFlight: false,
-
+  
     /**
      * Configure the server URL and/or polling interval (in ms).
      */
