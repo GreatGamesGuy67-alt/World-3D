@@ -982,7 +982,63 @@ remote.userData.targetYaw = peer.yaw || 0;
 
     chatPanel.style.display = 'block';
   }
+function cleanChatText(text) {
+    const value = String(text || '');
 
+    // Prevent HTML and normalize whitespace.
+    const clean = value
+      .replace(/[<>]/g, '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!clean) return '';
+
+    // Add blocked words here.
+    const blockedWords = [
+      // 'badword1',
+      // 'badword2'
+    ];
+
+    let filtered = clean;
+    blockedWords.forEach(word => {
+      if (!word) return;
+      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filtered = filtered.replace(
+        new RegExp(`\\b${escaped}\\b`, 'gi'),
+        '*'.repeat(word.length)
+      );
+    });
+
+    return filtered.slice(0, 140);
+  }
+
+  async function loadChat() {
+    if (mode !== 'server') return;
+
+    try {
+      const result = await loadPool(CHAT_POOL);
+
+      if (result?.data?.messages) {
+        const messages = result.data.messages
+          .slice(-30)
+          .map(message => ({
+            name: cleanChatText(message?.name).slice(0, 16) || 'Player',
+            text: cleanChatText(message?.text)
+          }))
+          .filter(message => message.text);
+
+        chatMessages.splice(0, chatMessages.length, ...messages);
+
+        $('mp-chat-output').textContent = messages
+          .map(message => `<${message.name}> ${message.text}`)
+          .join('\n');
+
+        $('mp-chat-output').scrollTop =
+          $('mp-chat-output').scrollHeight;
+      }
+    } catch (_) {}
+  }
   function stopMultiplayer() {
     clearInterval(mpTimer);
     clearInterval(chatTimer);
@@ -1041,7 +1097,7 @@ remote.userData.targetYaw = peer.yaw || 0;
   }
 
   async function sendChat(text) {
-    const cleanText = String(text || '').trim().slice(0, 140);
+    const cleanText = cleanChatText(text);
     if (!cleanText) return;
 
     try {
