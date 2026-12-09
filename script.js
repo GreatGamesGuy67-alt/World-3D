@@ -667,7 +667,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     const shoes = new THREE.MeshStandardMaterial({ color: 0x0f172a });
 
     const pelvis = new THREE.Group();
-    pelvis.position.y = .0;
+    pelvis.position.y = -.3;
     group.add(pelvis);
 
     const torso = new THREE.Mesh(
