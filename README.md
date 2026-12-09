@@ -1,12 +1,17 @@
 Use the Crosswalk.
 
+---
 
 16+
+
+---
 
 A 3D survival comedy game. You are dropped into a peaceful field beside a two-lane road with two crosswalks. Follow traffic laws and you are completely safe—jaywalk, and things escalate quickly.
 Disclaimer:
 This is a free, non-commercial indie game created for entertainment and parody purposes. All in-game brands, signage, and items (such as "WallMert," "Spite," and "Big Nac") are fictional parodies and are not affiliated with or endorsed by any real-world companies or trademark holders.
 Disclaimer: This game is pure slapstick comedy. Do not jaywalk, mash spacebars in front of real sedans, or attempt self-surgery in real life. Always use a real crosswalk.
+
+---
 
 How to Play
 
@@ -30,7 +35,9 @@ How to Play
 	• Pregnancy Test ($6.00): Take a test to check your status
 • Sidewalk Trash Cans: Throw away collected used bandaids for +$0.25 each—or interact with an empty hand to throw away your own kidney (Uncurable, 8-second bleed-out timer).
 • Grave & Rebirth: When you die, you are buried in the southeast corner graveyard. Click Rebirth from Grave to dig yourself back out at full health—or walk up to your grave while critically injured and press [E] to accept your fate early.
-• Singleplayer & Multiplayer: Play solo (with debug commands via Ctrl + /) or join the online server with account login and live chat.
+• Singleplayer & Multiplayer: Play solo (with debug commands Ctrl+/) or join the online server with account login and live chat.
+
+---
 
 Controls
 
@@ -53,6 +60,8 @@ Left Click
 Ctrl + /
 	Open Singleplayer Debug Console (Singleplayer only)
 
+---
+
 
 Badges (9)
 
@@ -66,9 +75,13 @@ Badges (9)
 8. frequent flyer — Avoid a car crash
 9. false alarm — Take a pregnancy test (always negative)
 
+---
+
 Coming Soon
 
 • NickDonalds: A fast-food restaurant across the road with seating, a counter clerk, and new menu items (Joyful Meal and Doortoes) you can buy with your Wallet balance.
+
+---
 
 Age Rating: 16+ (Self-Rated)
 
@@ -76,3 +89,7 @@ This game is intended for players ages 16 and up due to dark slapstick humor and
 • Self-Harm & Dark Themes: Options to discard your own internal organ (Throw Away Your Own Kidney) or end a bleed-out timer early at your grave (End Yourself Early / depression badge).
 • Cartoon Injury & Death: Vehicle collisions, critical injury bleed-out timers, lightning strikes, and grave-digging rebirths.
 • Mature Items: A pregnancy test.
+
+---
+
+> **DISCLAIMER:** This is a free, non-commercial parody game; all in-game brands and items are fictional and unaffiliated with any real-world companies.
