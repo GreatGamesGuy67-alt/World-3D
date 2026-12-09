@@ -667,7 +667,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     const shoes = new THREE.MeshStandardMaterial({ color: 0x0f172a });
 
     const pelvis = new THREE.Group();
-    pelvis.position.y = .92;
+    pelvis.position.y = .0;
     group.add(pelvis);
 
     const torso = new THREE.Mesh(
@@ -932,10 +932,11 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
       remote.userData.targetX = peer.x;
       remote.userData.targetZ = peer.z;
       remote.userData.targetY =
-        peer.ground === false
-          ? (peer.y || 1.66) - 1.66
-          : peer.crouch ? .56 : .92;
-      remote.userData.targetYaw = peer.yaw || 0;
+  peer.ground === false
+    ? (peer.y || 1.66) - 1.66
+    : 0;
+
+remote.userData.targetYaw = peer.yaw || 0;
       remote.userData.running = Boolean(peer.run);
       remote.userData.crouching = Boolean(peer.crouch);
       remote.userData.held = peer.heldItem || peer.held || '';
