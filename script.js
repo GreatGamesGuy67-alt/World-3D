@@ -394,8 +394,8 @@ if (Math.abs(player.position.z) > MAX_BOUND) {
     player.position.z = THREE.MathUtils.clamp(player.position.z, -MAX_BOUND, MAX_BOUND);
   }
 }
-
 player.currentHeight=THREE.MathUtils.lerp(player.currentHeight,player.isCrouching?player.crouchHeight:player.standingHeight,12*dt);player.velocity.y-=20*dt;player.position.y+=player.velocity.y*dt;
+resolveWorldCollisions();
 const floor=player.groundY+player.currentHeight;if(player.position.y<=floor){player.position.y=floor;player.velocity.y=0;player.isGrounded=true;}else player.isGrounded=false;
 if(isRunning){player.stamina=Math.max(0,player.stamina-22*dt);player.staminaRegenDelay=.2;}else if(!player.isGrounded)player.staminaRegenDelay=Math.max(player.staminaRegenDelay,.2);else if(!wantsRun){if(player.staminaRegenDelay>0)player.staminaRegenDelay=Math.max(0,player.staminaRegenDelay-dt);else player.stamina=Math.min(player.maxStamina,player.stamina+16*dt);}
 const activeBob=isMoving&&player.isGrounded;bobState.weight=THREE.MathUtils.lerp(bobState.weight,activeBob?1:0,Math.min(1,12*dt));if(activeBob)bobState.phase+=dt*(isRunning?14.5:(player.isCrouching?6.5:9));else if(bobState.weight<.02)bobState.phase=0;
