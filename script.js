@@ -895,7 +895,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
 
     return {
       x: player.position.x,
-      y: player.position.y,
+      y: player.position.y - player.currentHeight,
       z: player.position.z,
       yaw: player.yaw,
       pitch: player.pitch,
@@ -931,10 +931,9 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
 
       remote.userData.targetX = peer.x;
       remote.userData.targetZ = peer.z;
-      remote.userData.targetY =
-  peer.ground === false
-    ? (peer.y || 1.66) - 1.66
-    : 0;
+      remote.userData.targetY = peer.ground === false
+  ? (peer.y || 1.66) - 1.66
+  : 0;
 
 remote.userData.targetYaw = peer.yaw || 0;
       remote.userData.running = Boolean(peer.run);
