@@ -3,7 +3,8 @@
 ## 16+
 
 A 3D survival comedy game. You are dropped into a peaceful field beside a two-lane road with two crosswalks. Follow traffic laws and you are completely safe—jaywalk, and things escalate quickly.
-
+> **Disclaimer:**
+This is a free, non-commercial indie game created for entertainment and parody purposes. All in-game brands, signage, and items (such as "WallMert," "Spite," and "Big Nac") are fictional parodies and are not affiliated with or endorsed by any real-world companies or trademark holders.
 > **Disclaimer:** This game is pure slapstick comedy. Do not jaywalk, mash spacebars in front of real sedans, or attempt self-surgery in real life. Always use a real crosswalk.
 
 ---
