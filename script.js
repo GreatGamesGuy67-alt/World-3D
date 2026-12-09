@@ -427,535 +427,691 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
 }
 }
 // Complete standalone multiplayer block
-/* Multiplayer avatar, onboarding, and remote-event improvements. Loaded after script.js. */
-(function installWorld3DMultiplayerEnhancements() {
-  'use strict';
+(function installWorld3DMultiplayer() {
+  let mode = null;
+  let username = 'Player';
+  let accountMode = 'login';
+  let mpTimer = null;
+  let chatTimer = null;
+  let idleTimer = null;
+  let isIdle = false;
+  let gameStarted = false;
+  let syncedWorldTime = null;
 
-  const $ = id => document.getElementById(id);
-  const state = {
-    name: MPAPI?.getUsername?.() || 'Player',
-    color: '#0284c7',
-    lastHealth: null,
-    lastSentHealth: null,
-    syncTimer: null,
-    syncBusy: false,
-    remotes: new Map(),
-    lastRoadEvent: 0
+  const CHAT_POOL = 'World3D_Chat';
+  const remotes = new Map();
+  const chatMessages = [];
+
+  // Wrap day/night updates so multiplayer uses the server clock.
+  const originalDayNightUpdate = updateDayNightCycle;
+  updateDayNightCycle = function(dt) {
+    if (mode === 'server' && syncedWorldTime) {
+      if (Number.isFinite(syncedWorldTime.cycleElapsed)) {
+        cycleElapsed = syncedWorldTime.cycleElapsed;
+      }
+      if (Number.isFinite(syncedWorldTime.currentDayNumber)) {
+        currentDayNumber = syncedWorldTime.currentDayNumber;
+      }
+      if (typeof syncedWorldTime.currentWeather === 'string') {
+        currentWeather = syncedWorldTime.currentWeather;
+      }
+
+      originalDayNightUpdate(0);
+
+      if (typeof setRainVisible === 'function') {
+        setRainVisible(currentWeather !== 'Clear');
+      }
+      return;
+    }
+
+    originalDayNightUpdate(dt);
   };
-  const safeColor = value => /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : '#0284c7';
-  const cleanName = value => String(value || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'Player';
-  const nowMs = () => performance.now();
-  const clamp01 = value => Math.max(0, Math.min(1, value));
-  const lerp = (a, b, t) => a + (b - a) * t;
 
-  function setLocalClothingColor(color) {
-    state.color = safeColor(color);
-    if (typeof rig === 'undefined' || !rig.root) return;
-    rig.root.traverse(object => {
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      materials.forEach(material => {
-        if (!material?.color) return;
-        const hex = material.color.getHex();
-        if (hex === 0x0284c7 || hex === 0x0369a1) {
-          material.color.set(state.color);
-          material.needsUpdate = true;
+  // Startup overlay
+  const overlay = document.createElement('div');
+  Object.assign(overlay.style, {
+    position: 'fixed',
+    inset: '0',
+    zIndex: '100000',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    background: 'linear-gradient(135deg,#020617ee,#0f172aee)',
+    fontFamily: 'system-ui,sans-serif'
+  });
+
+  overlay.innerHTML = `
+    <div style="width:min(420px,calc(100vw - 28px));padding:22px;border:1px solid #38bdf8;border-radius:16px;background:#020617dd;color:#e2e8f0;box-shadow:0 20px 60px #000a;">
+      <div style="font-size:24px;font-weight:900;text-align:center;">WORLD 3D</div>
+      <div style="text-align:center;color:#94a3b8;font-size:12px;margin:6px 0 18px;">
+        Choose a mode
+      </div>
+
+      <div id="mp-mode-select" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button id="mp-singleplayer" type="button"
+          style="padding:14px;border:0;border-radius:10px;background:#334155;color:white;font-weight:800;">
+          SINGLEPLAYER
+        </button>
+        <button id="mp-server" type="button"
+          style="padding:14px;border:0;border-radius:10px;background:#0284c7;color:white;font-weight:800;">
+          SERVER
+        </button>
+      </div>
+
+      <div id="mp-account" style="display:none;margin-top:14px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:9px;">
+          <button id="mp-login" type="button"
+            style="padding:8px;border:1px solid #38bdf8;border-radius:8px;background:#0c4a6e;color:white;font-weight:800;">
+            LOGIN
+          </button>
+          <button id="mp-register" type="button"
+            style="padding:8px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:white;font-weight:800;">
+            REGISTER
+          </button>
+        </div>
+
+        <input id="mp-username" maxlength="16" autocomplete="username"
+          placeholder="Username"
+          style="box-sizing:border-box;width:100%;padding:10px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;">
+        <input id="mp-password" maxlength="64" autocomplete="current-password"
+          type="password" placeholder="Password"
+          style="box-sizing:border-box;width:100%;padding:10px;margin-top:8px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;">
+        <button id="mp-account-submit" type="button"
+          style="width:100%;margin-top:10px;padding:11px;border:0;border-radius:8px;background:#22c55e;color:white;font-weight:900;">
+          LOGIN
+        </button>
+        <div id="mp-account-status"
+          style="min-height:16px;margin-top:8px;color:#f87171;font-size:12px;text-align:center;">
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  function cleanName(value) {
+    return String(value || '')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 16)
+      .replace(/^_+|_+$/g, '') || 'Player';
+  }
+
+  function setAccountMode(nextMode) {
+    accountMode = nextMode;
+    $('mp-account-submit').textContent =
+      nextMode === 'login' ? 'LOGIN' : 'CREATE ACCOUNT';
+
+    $('mp-login').style.borderColor =
+      nextMode === 'login' ? '#38bdf8' : '#475569';
+    $('mp-register').style.borderColor =
+      nextMode === 'register' ? '#38bdf8' : '#475569';
+  }
+
+  function startSelectedMode() {
+    window.world3dMode = mode;
+    overlay.style.display = 'none';
+
+    if (!gameStarted) {
+      gameStarted = true;
+      startGame();
+    }
+  }
+
+  $('mp-login').addEventListener('click', () => setAccountMode('login'));
+  $('mp-register').addEventListener('click', () => setAccountMode('register'));
+  setAccountMode('login');
+
+  $('mp-singleplayer').addEventListener('click', () => {
+    mode = 'single';
+    username = 'Player';
+    stopMultiplayer();
+    startSelectedMode();
+  });
+
+  $('mp-server').addEventListener('click', () => {
+    mode = 'server';
+    $('mp-mode-select').style.display = 'none';
+    $('mp-account').style.display = 'block';
+  });
+
+  $('mp-account-submit').addEventListener('click', async () => {
+    const status = $('mp-account-status');
+    const name = cleanName($('mp-username').value);
+    const password = $('mp-password').value;
+    const button = $('mp-account-submit');
+
+    if (name.length < 3) {
+      status.textContent = 'Username must be at least 3 characters.';
+      return;
+    }
+
+    if (password.length < 4) {
+      status.textContent = 'Password must be at least 4 characters.';
+      return;
+    }
+
+    if (typeof createEncryptedAccount !== 'function' ||
+        typeof loadEncryptedAccount !== 'function' ||
+        typeof loadPool !== 'function') {
+      status.textContent = 'MPAPI.js and API.js must be loaded.';
+      return;
+    }
+
+    button.disabled = true;
+
+    try {
+      const poolName = `User_${name}`;
+
+      if (accountMode === 'register') {
+        status.textContent = 'Checking username...';
+
+        let existing;
+        try {
+          existing = await loadPool(poolName);
+        } catch (_) {
+          existing = null;
         }
-      });
-    });
-  }
 
-  // Add a visible name and clothing picker to the existing start screen while
-  // retaining its account controls and handlers.
-  const overlay = Array.from(document.body.children).find(element =>
-    element.style?.zIndex === '100000' && element.querySelector('#mp-singleplayer')
-  );
-  if (overlay) {
-    const nameInput = $('mp-username');
-    const modeSelect = $('mp-mode-select');
-    const accountBox = $('mp-account');
-    if (nameInput && modeSelect) {
-      nameInput.placeholder = 'Player name';
-      nameInput.value = localStorage.getItem('sandbox3d_mp_name') || '';
-      Object.assign(nameInput.style, {
-        boxSizing: 'border-box', width: '100%', padding: '10px', marginBottom: '8px',
-        border: '1px solid #475569', borderRadius: '8px', background: '#0f172a', color: 'white'
-      });
-      modeSelect.parentElement.insertBefore(nameInput, modeSelect);
-    }
-    if (accountBox) {
-      const colorLabel = document.createElement('label');
-      colorLabel.htmlFor = 'mp-clothing-color';
-      colorLabel.textContent = 'Clothing color';
-      Object.assign(colorLabel.style, { display: 'block', margin: '4px 0', color: '#cbd5e1', fontSize: '12px' });
-      const colorInput = document.createElement('input');
-      colorInput.id = 'mp-clothing-color';
-      colorInput.type = 'color';
-      colorInput.value = localStorage.getItem('sandbox3d_mp_color') || '#0284c7';
-      Object.assign(colorInput.style, { width: '100%', height: '38px', marginBottom: '6px', border: '1px solid #475569', borderRadius: '8px', background: '#0f172a' });
-      accountBox.insertBefore(colorInput, accountBox.firstChild);
-      accountBox.insertBefore(colorLabel, colorInput);
-    }
-    overlay.querySelector('div[style*="width:min(420px"]')?.style.setProperty('max-height', '92vh');
-    overlay.querySelector('div[style*="width:min(420px"]')?.style.setProperty('overflow-y', 'auto');
+        if (existing && existing.data) {
+          status.textContent =
+            'That username is already registered. Choose another.';
+          return;
+        }
 
-    const applyProfile = () => {
-      state.name = cleanName($('mp-username')?.value || state.name);
-      state.color = safeColor($('mp-clothing-color')?.value || state.color);
-      try {
-        localStorage.setItem('sandbox3d_mp_name', state.name);
-        localStorage.setItem('sandbox3d_mp_color', state.color);
-      } catch (_) {}
-      if (typeof MPAPI !== 'undefined') MPAPI.setUsername(state.name);
-      setLocalClothingColor(state.color);
-      // Spawn from a short fall onto the normal world floor.
-      if (typeof player !== 'undefined') {
-        player.position.y = (player.groundY || 0) + player.currentHeight + 8;
-        player.velocity.y = 0;
-        player.isGrounded = false;
-      }
-    };
-    $('mp-singleplayer')?.addEventListener('click', applyProfile, true);
-    $('mp-account-submit')?.addEventListener('click', applyProfile, true);
-    $('mp-clothing-color')?.addEventListener('input', event => setLocalClothingColor(event.target.value));
-  }
+        if (existing && existing.error !== 'Not found') {
+          status.textContent =
+            'Could not verify the username. Try again later.';
+          return;
+        }
 
-  // Include the selected outfit color in encrypted account profiles, and load
-  // it back after successful decryption. Passwords remain handled by API.js.
-  if (typeof window.createEncryptedAccount === 'function') {
-    const createAccount = window.createEncryptedAccount;
-    window.createEncryptedAccount = (name, password, profile = {}) =>
-      createAccount(name, password, { ...profile, clothingColor: safeColor($('mp-clothing-color')?.value || state.color) });
-  }
-  if (typeof window.loadEncryptedAccount === 'function') {
-    const loadAccount = window.loadEncryptedAccount;
-    window.loadEncryptedAccount = async (name, password) => {
-      const account = await loadAccount(name, password);
-      if (account?.clothingColor) {
-        state.color = safeColor(account.clothingColor);
-        try { localStorage.setItem('sandbox3d_mp_color', state.color); } catch (_) {}
-        setLocalClothingColor(state.color);
-        if ($('mp-clothing-color')) $('mp-clothing-color').value = state.color;
-      }
-      return account;
-    };
-  }
-  setLocalClothingColor(localStorage.getItem('sandbox3d_mp_color') || state.color);
+        status.textContent = 'Creating account...';
 
-  // The legacy MP renderer is still used for its login, chat, and world clock.
-  // Hide its simpler avatars; the segment rig below renders the synchronized ones.
-  const rawSync = MPAPI.sync.bind(MPAPI);
-  MPAPI.sync = async payload => {
-    const response = await rawSync(payload);
-    return { ...response, players: [] };
-  };
+        const result = await createEncryptedAccount(name, password, {
+          role: name === 'Owner_Matty' ? 'owner' : 'player'
+        });
 
-  const makeGroup = () => new THREE.Group();
-  const addMesh = (parent, geometry, material, position, scale) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    if (position) mesh.position.set(...position);
-    if (scale) mesh.scale.set(...scale);
-    mesh.castShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-  const material = (color, roughness = .72) => new THREE.MeshStandardMaterial({ color, roughness });
-
-  function buildRemoteAvatar() {
-    const root = makeGroup();
-    const pelvis = makeGroup();
-    const midTorso = makeGroup();
-    const upperTorso = makeGroup();
-    const neck = makeGroup();
-    const head = makeGroup();
-    const skin = material(0xf1c27d);
-    const shirt = material(state.color);
-    const jacket = material(state.color);
-    const pants = material(0x1e293b);
-    const shoes = material(0x0f172a);
-    pelvis.position.y = .92;
-    root.add(pelvis);
-    addMesh(pelvis, new THREE.CylinderGeometry(.165, .16, .18, 12), pants, [0, 0, 0], [1.12, 1, .72]);
-    midTorso.position.y = .09;
-    pelvis.add(midTorso);
-    addMesh(midTorso, new THREE.CylinderGeometry(.185, .165, .22, 12), shirt, [0, .11, 0], [1.12, 1, .72]);
-    upperTorso.position.y = .22;
-    midTorso.add(upperTorso);
-    addMesh(upperTorso, new THREE.CylinderGeometry(.2, .185, .24, 12), jacket, [0, .12, 0], [1.15, 1, .74]);
-    neck.position.y = .24;
-    upperTorso.add(neck);
-    head.position.y = .09;
-    neck.add(head);
-    addMesh(head, new THREE.SphereGeometry(.135, 14, 12), skin, [0, .14, 0], [.95, 1.06, 1]);
-    addMesh(head, new THREE.SphereGeometry(.143, 14, 10, 0, Math.PI * 2, 0, Math.PI * .62), material(0x2c1e16), [0, .145, .008]);
-
-    const makeLimb = (parent, side, isArm) => {
-      const joints = { upper: makeGroup(), lower: makeGroup(), end: makeGroup() };
-      if (isArm) {
-        joints.upper.position.set(side * .265, .21, 0);
-        upperTorso.add(joints.upper);
-        addMesh(joints.upper, new THREE.CylinderGeometry(.054, .048, .25, 10), jacket, [0, -.125, 0]);
-        joints.lower.position.y = -.25;
-        joints.upper.add(joints.lower);
-        addMesh(joints.lower, new THREE.CylinderGeometry(.046, .038, .23, 10), skin, [0, -.115, 0]);
-        joints.end.position.y = -.23;
-        joints.lower.add(joints.end);
-        addMesh(joints.end, new THREE.SphereGeometry(.044, 8, 8), skin, [0, -.045, 0]);
+        if (!result || result.error || result.status !== 'saved') {
+          status.textContent = 'Account creation failed.';
+          return;
+        }
       } else {
-        joints.upper.position.set(side * .11, -.08, 0);
-        pelvis.add(joints.upper);
-        addMesh(joints.upper, new THREE.CylinderGeometry(.072, .06, .38, 10), pants, [0, -.19, 0]);
-        joints.lower.position.y = -.38;
-        joints.upper.add(joints.lower);
-        addMesh(joints.lower, new THREE.CylinderGeometry(.058, .048, .38, 10), pants, [0, -.19, 0]);
-        joints.end.position.y = -.38;
-        joints.lower.add(joints.end);
-        addMesh(joints.end, new THREE.BoxGeometry(.13, .08, .24), shoes, [0, -.04, -.05]);
+        status.textContent = 'Logging in...';
+
+        const account = await loadEncryptedAccount(name, password);
+
+        if (!account) {
+          status.textContent =
+            'Account not found or the password is incorrect.';
+          return;
+        }
       }
-      return joints;
+
+      username = name;
+      MPAPI.setUsername(name);
+      status.textContent = '';
+      startSelectedMode();
+    } catch (_) {
+      status.textContent = 'Account request failed.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // Remote avatar with nametag
+  function makeRemotePlayer() {
+    const group = new THREE.Group();
+
+    const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b });
+    const shirt = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d });
+    const shoes = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+
+    const pelvis = new THREE.Group();
+    pelvis.position.y = -.5;
+    group.add(pelvis);
+
+    const torso = new THREE.Mesh(
+      new THREE.CylinderGeometry(.19, .16, .75, 10),
+      shirt
+    );
+    torso.position.y = .98;
+    torso.castShadow = true;
+    pelvis.add(torso);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(.14, 12, 10),
+      skin
+    );
+    head.position.y = 1.55;
+    head.castShadow = true;
+    pelvis.add(head);
+
+    function makeArm(side) {
+      const arm = new THREE.Group();
+      arm.position.set(side * .25, 1.25, 0);
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(.045, .038, .55, 8),
+        shirt
+      );
+      mesh.position.y = -.28;
+      arm.add(mesh);
+      pelvis.add(arm);
+      return arm;
+    }
+
+    function makeLeg(side) {
+      const leg = new THREE.Group();
+      leg.position.set(side * .11, .62, 0);
+
+      const upper = new THREE.Mesh(
+        new THREE.CylinderGeometry(.07, .055, .55, 8),
+        pants
+      );
+      upper.position.y = -.28;
+      leg.add(upper);
+
+      const shoe = new THREE.Mesh(
+        new THREE.BoxGeometry(.13, .08, .24),
+        shoes
+      );
+      shoe.position.set(0, -.58, -.05);
+      leg.add(shoe);
+
+      pelvis.add(leg);
+      return leg;
+    }
+
+    const leftArm = makeArm(-1);
+    const rightArm = makeArm(1);
+    const leftLeg = makeLeg(-1);
+    const rightLeg = makeLeg(1);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const context = canvas.getContext('2d');
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.minFilter = THREE.LinearFilter;
+
+    const label = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false
+      })
+    );
+
+    label.scale.set(1.6, .4, 1);
+    label.position.y = 2.05;
+    group.add(label);
+
+    group.userData = {
+      pelvis,
+      leftArm,
+      rightArm,
+      leftLeg,
+      rightLeg,
+      label,
+      canvas,
+      context,
+      texture
     };
-    const leftArm = makeLimb(upperTorso, -1, true);
-    const rightArm = makeLimb(upperTorso, 1, true);
-    const leftLeg = makeLimb(pelvis, -1, false);
-    const rightLeg = makeLimb(pelvis, 1, false);
 
-    // Lightweight scratch marks appear when health is falling or bleeding.
-    const scratchMat = new THREE.MeshBasicMaterial({ color: 0x9f1239, transparent: true, opacity: .9, depthWrite: false });
-    const scratches = makeGroup();
-    [[-.07, .16, -.188, -.22], [0, .12, -.192, .18], [.07, .18, -.188, -.2]].forEach(([x, y, z, angle]) => {
-      const mark = addMesh(scratches, new THREE.BoxGeometry(.012, .105, .006), scratchMat, [x, y, z]);
-      mark.rotation.z = angle;
-      mark.castShadow = false;
-    });
-    upperTorso.add(scratches);
-    scratches.visible = false;
-
-    // Simple held-item models attached to the segmented wrist/hand.
-    const heldGroup = makeGroup();
-    heldGroup.position.set(0, -.055, -.065);
-    rightArm.end.add(heldGroup);
-    const nameCanvas = document.createElement('canvas');
-    nameCanvas.width = 256;
-    nameCanvas.height = 64;
-    const nameContext = nameCanvas.getContext('2d');
-    const nameTexture = new THREE.CanvasTexture(nameCanvas);
-    const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture, transparent: true, depthTest: false, depthWrite: false }));
-    nameSprite.scale.set(1.7, .42, 1);
-    nameSprite.position.y = 2.38;
-    root.add(nameSprite);
-
-    root.userData = {
-      pelvis, midTorso, upperTorso, leftArm, rightArm, leftLeg, rightLeg,
-      shirt, jacket, scratches, heldGroup, nameCanvas, nameContext, nameTexture,
-      nameSprite, lastName: '', target: null, previousX: null, previousZ: null,
-      inRoad: false, roadMotion: '', roadTimer: 0, health: 100, bleeding: false,
-      dead: false, rebirthCooldownUntil: 0, animState: 'idle', animTimer: 0
-    };
-    scene.add(root);
-    return root;
+    scene.add(group);
+    return group;
   }
 
   function updateNameplate(remote, name) {
-    const data = remote.userData;
-    if (data.lastName === name) return;
-    data.lastName = name;
-    const context = data.nameContext;
-    context.clearRect(0, 0, 256, 64);
+    const canvas = remote.userData.canvas;
+    const context = remote.userData.context;
+
+    context.clearRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = 'rgba(2,6,23,.88)';
-    context.beginPath();
-    context.roundRect(6, 8, 244, 48, 12);
-    context.fill();
-    context.fillStyle = '#fff';
+    context.fillRect(8, 8, 240, 48);
+
+    context.fillStyle = '#ffffff';
     context.font = 'bold 24px system-ui';
     context.textAlign = 'center';
     context.textBaseline = 'middle';
-    context.fillText(String(name).slice(0, 16), 128, 33);
-    data.nameTexture.needsUpdate = true;
+    context.fillText(name, 128, 32);
+
+    remote.userData.texture.needsUpdate = true;
   }
 
-  function setHeldItem(remote, item) {
-    const group = remote.userData.heldGroup;
-    while (group.children.length) {
-      const child = group.children.pop();
-      child.parent = null;
-      child.traverse?.(object => {
-        object.geometry?.dispose?.();
-        if (Array.isArray(object.material)) object.material.forEach(m => m.dispose?.());
-        else object.material?.dispose?.();
-      });
-    }
-    const mat = color => material(color, .38);
-    switch (String(item || '').toLowerCase()) {
-      case 'phone': addMesh(group, new THREE.BoxGeometry(.085, .165, .012), mat(0x0f172a), [0, 0, 0]); break;
-      case 'card': addMesh(group, new THREE.BoxGeometry(.085, .054, .008), mat(0x1d4ed8), [0, 0, 0]); break;
-      case 'flashlight': addMesh(group, new THREE.CylinderGeometry(.022, .02, .16, 8), mat(0x1e293b), [0, 0, 0]); break;
-      case 'medkit': addMesh(group, new THREE.BoxGeometry(.14, .11, .11), mat(0xf8fafc), [0, 0, 0]); break;
-      case 'bandaid': addMesh(group, new THREE.BoxGeometry(.13, .015, .045), mat(0xd69e66), [0, 0, 0]); break;
-      case 'spite': addMesh(group, new THREE.CylinderGeometry(.036, .036, .16, 10), mat(0x16a34a), [0, 0, 0]); break;
-      case 'water': addMesh(group, new THREE.CylinderGeometry(.036, .036, .16, 10), mat(0x38bdf8), [0, 0, 0]); break;
-      case 'bignac': addMesh(group, new THREE.CylinderGeometry(.068, .064, .05, 10), mat(0xd97706), [0, 0, 0]); break;
-      case 'chips': addMesh(group, new THREE.BoxGeometry(.11, .15, .045), mat(0xef4444), [0, 0, 0]); break;
-      case 'pregtest': addMesh(group, new THREE.BoxGeometry(.024, .15, .012), mat(0xf8fafc), [0, 0, 0]); break;
-    }
-    remote.userData.held = item || '';
-  }
+  function animateRemotes() {
+    const now = performance.now() / 190;
 
-  function applyRemoteState(remote, peer) {
-    const data = remote.userData;
-    const x = Number.isFinite(peer.x) ? peer.x : 0;
-    const z = Number.isFinite(peer.z) ? peer.z : 0;
-    const y = peer.ground === false ? Math.max(0, (Number(peer.y) || 1.66) - 1.66) : 0;
-    const health = Number.isFinite(peer.health) ? peer.health : 100;
-    const rapidLoss = Number.isFinite(data.health) && data.health - health > 1.25;
-    data.target = { x, y, z, yaw: Number(peer.yaw) || 0 };
-    data.bleeding = Boolean(peer.bleeding || peer.bandaidBleeding || rapidLoss);
-    data.health = health;
-    data.dead = Boolean(peer.dead);
-    data.animState = peer.dead ? 'dead' : (peer.animState || 'idle');
-    data.animTimer = Number(peer.animTimer) || 0;
-    data.running = Boolean(peer.run);
-    data.crouching = Boolean(peer.crouch);
-    data.grounded = peer.ground !== false;
-    data.healthStats = [peer.stamina, peer.hunger, peer.thirst];
+    remotes.forEach(remote => {
+      if (remote.userData.targetX === undefined) return;
 
-    const held = peer.heldItem || peer.held || '';
-    if (held !== data.held) setHeldItem(remote, held);
-    const color = safeColor(peer.clothingColor || peer.color || '#0284c7');
-    data.shirt.color.set(color);
-    data.jacket.color.set(color);
-    updateNameplate(remote, cleanName(peer.name));
+      remote.position.x +=
+        (remote.userData.targetX - remote.position.x) * .18;
+      remote.position.z +=
+        (remote.userData.targetZ - remote.position.z) * .18;
+      remote.position.y +=
+        (remote.userData.targetY - remote.position.y) * .18;
+      remote.rotation.y = remote.userData.targetYaw || 0;
 
-    const onRoad = Math.abs(x) < 4.35 && Math.abs(z) < 240;
-    const previousPosition = data.previousX === null ? null : { x: data.previousX, z: data.previousZ };
-    if (onRoad && !data.inRoad && !data.dead) {
-      data.roadMotion = 'road_enter';
-      data.roadTimer = .75;
-    } else if (!onRoad && data.inRoad && !data.dead) {
-      const dx = previousPosition ? Math.abs(x - previousPosition.x) : 0;
-      data.roadMotion = dx > 1.2 ? 'road_flip' : 'road_exit';
-      data.roadTimer = data.roadMotion === 'road_flip' ? 1.05 : .55;
-    }
-    data.inRoad = onRoad;
-    data.previousX = x;
-    data.previousZ = z;
+      const state = remote.userData.animState || 'idle';
+      const timer = remote.userData.animTimer || 0;
+      const parts = remote.userData;
 
-    const fullVitals = health >= 99 && data.healthStats.every(value => Number(value) >= 99);
-    const nearGrave = Math.hypot(x - (typeof _gravePos !== 'undefined' ? _gravePos.x : 35.5), z - (typeof _gravePos !== 'undefined' ? _gravePos.z : 35.5)) < 4;
-    const rebirthReported = peer.animState === 'rebirth';
-    if (!data.dead && fullVitals && nearGrave && nowMs() >= data.rebirthCooldownUntil && (rebirthReported || data.wasDead)) {
-      data.roadMotion = 'rebirth';
-      data.roadTimer = 2.3;
-      data.rebirthCooldownUntil = nowMs() + 5000;
-    }
-    data.wasDead = data.dead;
-  }
-
-  function animateAvatar(remote, dt, time) {
-    const d = remote.userData;
-    if (!d.target) return;
-    const t = Math.min(1, dt * 12);
-    remote.position.x = lerp(remote.position.x, d.target.x, t);
-    remote.position.y = lerp(remote.position.y, d.target.y, t);
-    remote.position.z = lerp(remote.position.z, d.target.z, t);
-    remote.rotation.y = d.target.yaw;
-    d.roadTimer = Math.max(0, d.roadTimer - dt);
-    const phase = time * (d.running ? 14.5 : d.crouching ? 6.5 : 9);
-    const moving = d.running || d.moving;
-    let pelvisY = .92, torsoPitch = 0;
-    let leftHip = 0, rightHip = 0, leftKnee = 0, rightKnee = 0;
-    let leftArm = .05, rightArm = .05, leftElbow = .1, rightElbow = .1;
-    const stateName = d.animState;
-
-    if (d.dead || stateName === 'dead') {
-      pelvisY = .28; torsoPitch = 1.35; leftHip = rightHip = -.5;
-      leftArm = 1.4; rightArm = 1.1;
-    } else if (d.roadTimer > 0 && d.roadMotion === 'rebirth') {
-      const p = 1 - d.roadTimer / 2.3;
-      pelvisY = lerp(-.55, .92, clamp01(p));
-      leftArm = rightArm = 1.7 * (1 - p);
-      leftHip = rightHip = .35 * (1 - p);
-    } else if (stateName === 'rebirth') {
-      const p = clamp01(d.animTimer / 2.3);
-      pelvisY = lerp(-.55, .92, p);
-      leftArm = rightArm = 1.7 * (1 - p);
-      leftHip = rightHip = .35 * (1 - p);
-    } else if (stateName === 'car_hit') {
-      const p = clamp01(d.animTimer / 1.1);
-      pelvisY = Math.max(.28, .92 + Math.sin(p * Math.PI) * 1.1 - p * .55);
-      torsoPitch = p * 1.25; leftArm = 1.4; rightArm = 1.1;
-      leftHip = -.4; rightHip = .3;
-    } else if (stateName === 'car_dodge' || stateName === 'lightning') {
-      pelvisY = .98 + Math.abs(Math.sin(time * 24)) * .08;
-      leftArm = rightArm = 1.9; leftHip = .5; rightHip = -.35;
-    } else if (d.roadTimer > 0 && d.roadMotion === 'road_flip') {
-      const p = 1 - d.roadTimer / 1.05;
-      pelvisY = .92 + Math.sin(p * Math.PI) * 1.05;
-      remote.rotation.z = Math.sin(p * Math.PI * 2) * 2.5;
-      leftArm = rightArm = 1.5; leftHip = .75; rightHip = -.6;
-    } else if (d.roadTimer > 0 && d.roadMotion === 'road_exit') {
-      const p = 1 - d.roadTimer / .55;
-      pelvisY = .92 + Math.sin(p * Math.PI) * .75;
-      leftArm = rightArm = 1.15;
-    } else if (d.roadTimer > 0 && d.roadMotion === 'road_enter') {
-      pelvisY = .92 + Math.abs(Math.sin(time * 10)) * .08;
-      leftArm = .35; rightArm = -.25;
-    } else if (d.crouching) {
-      pelvisY = .56; torsoPitch = -.12; leftHip = rightHip = .85;
-      leftKnee = rightKnee = -1.35; leftArm = rightArm = .18;
-    } else if (!d.grounded || stateName === 'jump') {
-      pelvisY = 1.02; leftHip = .65; rightHip = .35;
-      leftKnee = -1.0; rightKnee = -.6; leftArm = .75; rightArm = .55;
-    } else if (moving) {
-      const swing = Math.sin(phase);
-      const stride = d.running ? .85 : .48;
-      pelvisY = .91 + Math.abs(Math.cos(phase)) * (d.running ? .05 : .025);
-      leftHip = swing * stride; rightHip = -swing * stride;
-      leftKnee = -Math.max(0, -swing) * (d.running ? 1.1 : .55);
-      rightKnee = -Math.max(0, swing) * (d.running ? 1.1 : .55);
-      leftArm = -swing * stride * .85; rightArm = swing * stride * .85;
-      leftElbow = rightElbow = d.running ? .75 : .25;
-    }
-
-    if (d.held && !d.dead && d.roadMotion !== 'road_flip') {
-      rightArm = d.held === 'flashlight' ? .85 : .78;
-      rightElbow = .8;
-    }
-    if (d.bleeding && !d.dead) {
-      d.scratches.visible = true;
-      d.scratches.children.forEach((mark, index) => {
-        mark.material.opacity = .58 + Math.sin(time * 5 + index) * .22;
-      });
-    } else d.scratches.visible = false;
-
-    d.pelvis.position.y = lerp(d.pelvis.position.y, pelvisY, Math.min(1, dt * 14));
-    d.pelvis.rotation.x = lerp(d.pelvis.rotation.x, torsoPitch, Math.min(1, dt * 12));
-    d.midTorso.rotation.x = lerp(d.midTorso.rotation.x, torsoPitch * .35, Math.min(1, dt * 12));
-    const setRot = (joint, x) => { joint.rotation.x = lerp(joint.rotation.x, x, Math.min(1, dt * 16)); };
-    setRot(d.leftLeg.upper, leftHip); setRot(d.rightLeg.upper, rightHip);
-    setRot(d.leftLeg.lower, leftKnee); setRot(d.rightLeg.lower, rightKnee);
-    setRot(d.leftArm.upper, leftArm); setRot(d.rightArm.upper, rightArm);
-    setRot(d.leftArm.lower, leftElbow); setRot(d.rightArm.lower, rightElbow);
-    setRot(d.leftLeg.end, 0); setRot(d.rightLeg.end, 0);
-    if (d.roadMotion !== 'road_flip' || d.roadTimer <= 0) remote.rotation.z = lerp(remote.rotation.z, 0, Math.min(1, dt * 10));
-  }
-
-  function applyPeers(response) {
-    const peers = Array.isArray(response?.players) ? response.players : [];
-    const seen = new Set();
-    peers.forEach(peer => {
-      if (!peer || !peer.id || peer.id === MPAPI.getPlayerId()) return;
-      seen.add(peer.id);
-      let remote = state.remotes.get(peer.id);
-      if (!remote) {
-        remote = buildRemoteAvatar();
-        state.remotes.set(peer.id, remote);
+      if (state === 'dead') {
+        remote.visible = true;
+        parts.pelvis.position.y = .28;
+        parts.pelvis.rotation.x = 1.35;
+        parts.leftLeg.rotation.x = -.5;
+        parts.rightLeg.rotation.x = -.5;
+        parts.leftArm.rotation.x = 1.4;
+        parts.rightArm.rotation.x = 1.1;
+      } else if (state === 'rebirth') {
+        const t = Math.min(1, timer / 2.3);
+        parts.pelvis.position.y = -.65 + t * 1.57;
+        parts.pelvis.rotation.x = 0;
+        parts.leftArm.rotation.x = 1.9;
+        parts.rightArm.rotation.x = 1.9;
+        parts.leftLeg.rotation.x = .5;
+        parts.rightLeg.rotation.x = .5;
+      } else if (state === 'car_hit') {
+        const t = Math.min(1, timer / 1.1);
+        parts.pelvis.position.y = Math.max(.28, .92 + Math.sin(t * Math.PI) * 1.3);
+        parts.pelvis.rotation.x = t * 1.35;
+        parts.leftLeg.rotation.x = -.4;
+        parts.rightLeg.rotation.x = .3;
+        parts.leftArm.rotation.x = 1.4;
+        parts.rightArm.rotation.x = 1.1;
+      } else if (state === 'car_dodge') {
+        const t = Math.min(1, timer / .85);
+        parts.pelvis.position.y = .92 + Math.sin(t * Math.PI) * .95;
+        parts.pelvis.rotation.x = -.35 * Math.sin(t * Math.PI);
+        parts.leftLeg.rotation.x = .85;
+        parts.rightLeg.rotation.x = .65;
+        parts.leftArm.rotation.x = 1.2;
+        parts.rightArm.rotation.x = 1.2;
+      } else if (state === 'lightning') {
+        const swing = Math.sin(now) * .25;
+        parts.pelvis.position.y = .98;
+        parts.pelvis.rotation.x = -.25;
+        parts.leftLeg.rotation.x = swing;
+        parts.rightLeg.rotation.x = -swing;
+        parts.leftArm.rotation.x = 2.3;
+        parts.rightArm.rotation.x = 2.3;
+      } else if (remote.userData.running) {
+        const swing = Math.sin(now) * .75;
+        parts.leftLeg.rotation.x = swing;
+        parts.rightLeg.rotation.x = -swing;
+        parts.leftArm.rotation.x = -swing * .5;
+        parts.rightArm.rotation.x = swing * .5;
+        parts.pelvis.position.y = .92;
+        parts.pelvis.rotation.x = 0;
+      } else if (remote.userData.crouching) {
+        parts.pelvis.position.y = .56;
+        parts.pelvis.rotation.x = -.12;
+        parts.leftLeg.rotation.x = .85;
+        parts.rightLeg.rotation.x = .85;
+        parts.leftArm.rotation.x = .18;
+        parts.rightArm.rotation.x = .18;
+      } else {
+        parts.pelvis.position.y = .92;
+        parts.pelvis.rotation.x = 0;
+        parts.leftLeg.rotation.x *= .82;
+        parts.rightLeg.rotation.x *= .82;
+        parts.leftArm.rotation.x *= .82;
+        parts.rightArm.rotation.x *= .82;
       }
-      applyRemoteState(remote, peer);
-    });
-    state.remotes.forEach((remote, id) => {
-      if (!seen.has(id)) {
-        scene.remove(remote);
-        remote.traverse(object => {
-          object.geometry?.dispose?.();
-          if (Array.isArray(object.material)) object.material.forEach(m => m.dispose?.());
-          else object.material?.dispose?.();
-        });
-        state.remotes.delete(id);
+
+      if (remote.userData.held === 'phone' ||
+          remote.userData.held === 'card') {
+        parts.rightArm.rotation.x = .95;
       }
     });
+
+    requestAnimationFrame(animateRemotes);
   }
 
-  function localAnimationState() {
+  animateRemotes();
+
+  function getAnimState() {
     if (player.isDead) return 'dead';
-    if (rebirthAnim.active) return 'rebirth';
-    if (lightningAnim.active) return 'lightning';
-    if (carEvent.active && carEvent.phase === 'hit_anim') return 'car_hit';
-    if (carEvent.active && carEvent.phase === 'dodge_anim') return 'car_dodge';
-    if (!player.isGrounded) return 'jump';
+    if (rebirthAnim?.active) return 'rebirth';
+    if (lightningAnim?.active) return 'lightning';
+    if (carEvent?.active && carEvent.phase === 'hit_anim') return 'car_hit';
+    if (carEvent?.active && carEvent.phase === 'dodge_anim') return 'car_dodge';
     return 'idle';
   }
-  function localState() {
-    const moving = Boolean(keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD);
-    const health = Number(player.health) || 0;
-    const healthDelta = state.lastSentHealth === null ? 0 : Math.max(0, state.lastSentHealth - health);
-    state.lastSentHealth = health;
+
+  function getAnimTimer() {
+    if (rebirthAnim?.active) return rebirthAnim.timer;
+    if (lightningAnim?.active) return lightningAnim.timer;
+    if (carEvent?.active) return carEvent.animTimer;
+    return 0;
+  }
+
+  function getLocalPlayerState() {
+    const moving =
+      keys &&
+      (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD);
+
     return {
-      x: player.position.x, y: player.position.y, z: player.position.z,
-      yaw: player.yaw, pitch: player.pitch,
-      run: Boolean(moving && (keys.ShiftLeft || keys.ShiftRight)), moving,
-      crouch: Boolean(player.isCrouching), ground: Boolean(player.isGrounded),
-      held: getHeldItem()?.type || '', heldItem: getHeldItem()?.type || '',
-      flashlightOn: Boolean(flashlightOn), bandaid: player.activeBandaidTimer > 0,
-      health, healthDelta, bleeding: Boolean(player.bleeding),
-      stamina: player.stamina, hunger: player.hunger, thirst: player.thirst,
-      clothingColor: state.color, animState: localAnimationState(),
-      animTimer: rebirthAnim.active ? rebirthAnim.timer : (carEvent.active ? carEvent.animTimer : lightningAnim.timer),
+      x: player.position.x,
+      y: player.position.y,
+      z: player.position.z,
+      yaw: player.yaw,
+      pitch: player.pitch,
+      run: Boolean(moving && (keys.ShiftLeft || keys.ShiftRight)),
+      crouch: Boolean(player.isCrouching),
+      ground: Boolean(player.isGrounded),
+      held: getHeldItem()?.type || '',
+      heldItem: getHeldItem()?.type || '',
+      flashlightOn: Boolean(flashlightOn),
+      bandaid: player.activeBandaidTimer > 0,
+      animState: getAnimState(),
+      animTimer: getAnimTimer(),
       dead: Boolean(player.isDead)
     };
   }
 
-  async function enhancedSync() {
-    if (state.syncBusy || document.hidden || window.world3dMode !== 'server') return;
-    state.syncBusy = true;
-    try {
-      const response = await rawSync(localState());
-      if (response?.worldTime && window.World3DMultiplayer) {
-        // The existing multiplayer wrapper continues to consume its own clock.
-      }
-      applyPeers(response);
-    } catch (_) {
-      // Server may be offline; keep the local game responsive.
-    } finally {
-      state.syncBusy = false;
+  function applyServerPlayers(response) {
+    if (response.worldTime) {
+      syncedWorldTime = response.worldTime;
     }
+
+    const seen = new Set();
+
+    (response.players || []).forEach(peer => {
+      seen.add(peer.id);
+
+      let remote = remotes.get(peer.id);
+
+      if (!remote) {
+        remote = makeRemotePlayer();
+        remotes.set(peer.id, remote);
+      }
+
+      remote.userData.targetX = peer.x;
+      remote.userData.targetZ = peer.z;
+      remote.userData.targetY =
+  peer.ground === false
+    ? (peer.y || 1.66) - 1.66
+    : 0;
+
+remote.userData.targetYaw = peer.yaw || 0;
+      remote.userData.running = Boolean(peer.run);
+      remote.userData.crouching = Boolean(peer.crouch);
+      remote.userData.held = peer.heldItem || peer.held || '';
+      remote.userData.animState = peer.animState || 'idle';
+      remote.userData.animTimer = peer.animTimer || 0;
+
+      if (peer.dead) {
+        remote.userData.animState = 'dead';
+      }
+
+      updateNameplate(remote, peer.name || 'Player');
+    });
+
+    remotes.forEach((remote, id) => {
+      if (!seen.has(id)) {
+        scene.remove(remote);
+        remotes.delete(id);
+      }
+    });
   }
 
-  function animateRemotes() {
-    const dt = Math.min(.05, Math.max(.001, (nowMs() - (state.lastFrame || nowMs())) / 1000));
-    state.lastFrame = nowMs();
-    const time = nowMs() / 1000;
-    state.remotes.forEach(remote => animateAvatar(remote, dt, time));
-    requestAnimationFrame(animateRemotes);
-  }
-  animateRemotes();
+  async function multiplayerTick() {
+    if (isIdle || mode !== 'server' || document.hidden) return;
 
-  function startEnhancedSync() {
-    if (window.world3dMode !== 'server') return;
-    clearInterval(state.syncTimer);
-    enhancedSync();
-    state.syncTimer = setInterval(enhancedSync, MPAPI.pollMs || 250);
+    try {
+      const response = await MPAPI.sync(getLocalPlayerState());
+      applyServerPlayers(response);
+    } catch (_) {}
   }
-  function stopEnhancedSync() {
-    clearInterval(state.syncTimer);
-    state.syncTimer = null;
-    state.remotes.forEach(remote => scene.remove(remote));
-    state.remotes.clear();
+
+  function startMultiplayer() {
+    if (mode !== 'server') return;
+
+    MPAPI.setUsername(username);
+
+    clearInterval(mpTimer);
+    mpTimer = setInterval(multiplayerTick, 250);
+    multiplayerTick();
+
+    clearInterval(chatTimer);
+    chatTimer = setInterval(loadChat, 2000);
+    loadChat();
+
+    chatPanel.style.display = 'block';
   }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopEnhancedSync();
-    else startEnhancedSync();
+
+  function stopMultiplayer() {
+    clearInterval(mpTimer);
+    clearInterval(chatTimer);
+    mpTimer = null;
+    chatTimer = null;
+
+    remotes.forEach(remote => scene.remove(remote));
+    remotes.clear();
+
+    if (chatPanel) chatPanel.style.display = 'none';
+  }
+
+  // Chat panel
+  const chatPanel = document.createElement('div');
+  Object.assign(chatPanel.style, {
+    display: 'none',
+    position: 'fixed',
+    left: '12px',
+    bottom: '12px',
+    width: 'min(330px,calc(100vw - 24px))',
+    zIndex: '700',
+    border: '1px solid rgba(56,189,248,.45)',
+    borderRadius: '10px',
+    background: 'rgba(2,6,23,.78)',
+    color: '#e2e8f0',
+    font: '12px system-ui'
   });
-  window.addEventListener('pagehide', stopEnhancedSync);
-  const originalStartGame = window.startGame;
-  if (typeof originalStartGame === 'function') {
-    window.startGame = function(...args) {
-      const result = originalStartGame.apply(this, args);
-      startEnhancedSync();
-      return result;
-    };
+
+  chatPanel.innerHTML = `
+    <div id="mp-chat-output"
+      style="height:100px;overflow-y:auto;padding:8px;white-space:pre-wrap;"></div>
+    <input id="mp-chat-input" maxlength="140" placeholder="Chat..."
+      style="box-sizing:border-box;width:100%;border:0;border-top:1px solid #334155;background:#0f172a;color:white;padding:8px;font:12px system-ui;">
+  `;
+
+  document.body.appendChild(chatPanel);
+
+  async function loadChat() {
+    if (mode !== 'server') return;
+
+    try {
+      const result = await loadPool(CHAT_POOL);
+
+      if (result?.data?.messages) {
+        const messages = result.data.messages.slice(-30);
+        chatMessages.splice(0, chatMessages.length, ...messages);
+
+        $('mp-chat-output').textContent = messages
+          .map(message => `<${message.name}> ${message.text}`)
+          .join('\n');
+
+        $('mp-chat-output').scrollTop =
+          $('mp-chat-output').scrollHeight;
+      }
+    } catch (_) {}
   }
-  // The mode choice happens after this script is installed; click capture runs
-  // before the legacy handler starts the game.
-  $('mp-singleplayer')?.addEventListener('click', () => {
-    window.world3dMode = 'single';
-    stopEnhancedSync();
-  }, true);
-  $('mp-account-submit')?.addEventListener('click', () => {
-    state.name = cleanName($('mp-username')?.value || state.name);
-    setTimeout(startEnhancedSync, 0);
-  }, true);
-  $('mp-server')?.addEventListener('click', () => { window.world3dMode = 'server'; });
-  window.World3DEnhancedMultiplayer = { start: startEnhancedSync, stop: stopEnhancedSync, getRemotes: () => state.remotes };
-})();
+
+  async function sendChat(text) {
+    const cleanText = String(text || '').trim().slice(0, 140);
+    if (!cleanText) return;
+
+    try {
+      let result;
+      try {
+        result = await loadPool(CHAT_POOL);
+      } catch (_) {
+        result = null;
+      }
+
+      const messages =
+        result?.data?.messages?.slice(-99) || [];
+
+      messages.push({
+        name: username,
+        text: cleanText,
+        time: Date.now()
+      });
+
+      await patchPool(CHAT_POOL, { messages });
+
+      $('mp-chat-input').value = '';
+      loadChat();
+    } catch (_) {}
+  }
+
+  $('mp-chat-input').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      sendChat($('mp-chat-input').value);
+    }
+  });
+
+  // Five-minute inactivity handling
+  function registerActivity() {
+    clearTimeout(idleTimer);
+
+    if (isIdle) {
+      isIdle = false;
+      if (mode === 'server') startMultiplayer();
+    }
+
+    idleTimer = setTimeout(() => {
+      isIdle = true;
+      stopMultiplayer();
+    }, 5 * 60 * 1000);
+  }
+
+  ['keydown', 'mousemove', 'mousedown',
+   'touchstart', 'wheel'].forEach(type => {
+    window.addEventListener(type, registerActivity, { passive: true });
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopMultiplayer();
+    } else if (mode === 'server' && !isIdle) {
+      startMultiplayer();
+    }
+  });
+
+  window.addEventListener('pagehide', stopMultiplayer);
+
+  const originalStartGame = startGame;
+  startGame = function() {
+    if (!gameStarted) return;
+    if (mode === 'server') startMultiplayer();
+    originalStartGame();
+  };
+
   // Single-player-only commands
   (function installSingleplayerDebug() {
     let timeSpeed = 1;
