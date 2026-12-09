@@ -996,8 +996,7 @@ function cleanChatText(text) {
 
     // Add blocked words here.
     const blockedWords = [
-      // 'badword1',
-      // 'badword2'
+    "shit", "crap", "fuck", "damn", "pussy", "whore", "dick", "cock", "ass", "dipshit", "asshole", "cum", "sex", "fucking"
     ];
 
     let filtered = clean;
