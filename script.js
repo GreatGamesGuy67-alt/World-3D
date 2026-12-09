@@ -408,278 +408,324 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
 }
 }
 // Standalone debug console. Toggle with Ctrl+/
-(function installDebugConsole() {
-  let timeSpeed = 1;
-
-  // In this script, updateDayNightCycle only uses dt to advance cycleElapsed.
-  // Wrap it here, so no edits to the original function are needed.
-  const originalDayNightUpdate = updateDayNightCycle;
-  updateDayNightCycle = function (dt) {
-    originalDayNightUpdate(dt * timeSpeed);
+// Standalone debug console — toggle with Ctrl+/
+(function installDebugConsole(){
+  let debugTimeSpeed=1;
+  const originalUpdateDayNightCycle=updateDayNightCycle;
+  updateDayNightCycle=function(dt){
+    originalUpdateDayNightCycle(dt*debugTimeSpeed);
   };
 
-  const panel = document.createElement('div');
-  Object.assign(panel.style, {
-    display: 'none',
-    position: 'fixed',
-    top: '12px',
-    right: '12px',
-    width: 'min(370px, calc(100vw - 24px))',
-    padding: '10px',
-    border: '1px solid #38bdf8',
-    borderRadius: '8px',
-    background: 'rgba(2, 6, 23, 0.96)',
-    color: '#e2e8f0',
-    font: '12px monospace',
-    zIndex: '99999',
-    boxShadow: '0 6px 24px rgba(0,0,0,.5)'
+  const panel=document.createElement('div');
+  Object.assign(panel.style,{
+    display:'none',
+    position:'fixed',
+    top:'12px',
+    right:'12px',
+    width:'min(380px,calc(100vw - 24px))',
+    padding:'10px',
+    border:'1px solid #38bdf8',
+    borderRadius:'8px',
+    background:'rgba(2,6,23,.96)',
+    color:'#e2e8f0',
+    font:'12px monospace',
+    zIndex:'99999',
+    boxShadow:'0 6px 24px rgba(0,0,0,.5)'
   });
 
-  const heading = document.createElement('div');
-  heading.textContent = 'Debug Console — Ctrl+/ to close';
-  heading.style.color = '#7dd3fc';
-  heading.style.marginBottom = '8px';
+  const heading=document.createElement('div');
+  heading.textContent='Debug Console — Ctrl+/ to close';
+  heading.style.cssText='color:#7dd3fc;margin-bottom:8px;font-weight:bold';
 
-  const output = document.createElement('div');
-  Object.assign(output.style, {
-    height: '140px',
-    overflowY: 'auto',
-    whiteSpace: 'pre-wrap',
-    marginBottom: '8px'
+  const output=document.createElement('div');
+  Object.assign(output.style,{
+    height:'140px',
+    overflowY:'auto',
+    whiteSpace:'pre-wrap',
+    marginBottom:'8px'
   });
 
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.placeholder = 'Type ;help and press Enter';
-  input.autocomplete = 'off';
-  input.spellcheck = false;
-  Object.assign(input.style, {
-    boxSizing: 'border-box',
-    width: '100%',
-    padding: '8px',
-    border: '1px solid #475569',
-    borderRadius: '5px',
-    outline: 'none',
-    background: '#0f172a',
-    color: '#f8fafc',
-    font: '12px monospace'
+  const input=document.createElement('input');
+  input.type='text';
+  input.placeholder='Type ;help';
+  input.autocomplete='off';
+  Object.assign(input.style,{
+    boxSizing:'border-box',
+    width:'100%',
+    padding:'8px',
+    border:'1px solid #475569',
+    borderRadius:'5px',
+    outline:'none',
+    background:'#0f172a',
+    color:'#f8fafc',
+    font:'12px monospace'
   });
 
-  panel.append(heading, output, input);
+  panel.append(heading,output,input);
   document.body.appendChild(panel);
 
-  function log(message) {
-    output.textContent += `${message}\n`;
-    output.scrollTop = output.scrollHeight;
-  }
+  const log=text=>{
+    output.textContent+=text+'\n';
+    output.scrollTop=output.scrollHeight;
+  };
 
-  function parseAmount(text) {
-    if (text === undefined) return null;
-    const value = Number(text);
-    return Number.isFinite(value) ? value : null;
-  }
+  const number=text=>{
+    if(text===undefined)return null;
+    const value=Number(text);
+    return Number.isFinite(value)?value:null;
+  };
 
-  function skipTime(seconds) {
-    if (seconds < 0) {
-      log('Timeskip must be zero or more seconds.');
+  function skipTime(seconds){
+    if(seconds<0){
+      log('Timeskip must be zero or more.');
       return;
     }
 
-    const total = cycleElapsed + seconds;
-    const daysSkipped = Math.floor(total / TOTAL_CYCLE);
-    cycleElapsed = total % TOTAL_CYCLE;
+    const total=cycleElapsed+seconds;
+    const skippedDays=Math.floor(total/TOTAL_CYCLE);
+    cycleElapsed=total%TOTAL_CYCLE;
 
-    for (let i = 0; i < daysSkipped; i++) {
+    for(let i=0;i<skippedDays;i++){
       currentDayNumber++;
       sevenDayForecast.shift();
 
-      const weather = genWeather();
-      const high = weather === 'Clear' ? 75 : 63;
-      sevenDayForecast.push({ weather, high, low: high - 16 });
+      const weather=genWeather();
+      const high=weather==='Clear'?75:63;
+      sevenDayForecast.push({
+        weather,
+        high,
+        low:high-16
+      });
     }
 
-    currentWeather = sevenDayForecast[0].weather;
-    if (typeof setRainVisible === 'function') {
-      setRainVisible(currentWeather !== 'Clear');
+    currentWeather=sevenDayForecast[0].weather;
+    weatherTimer=0;
+
+    if(typeof setRainVisible==='function'){
+      setRainVisible(currentWeather!=='Clear');
     }
 
-    lastDisplayedSecond = -1;
-    lastPhaseName = '';
-    originalDayNightUpdate(0);
+    lastDisplayedSecond=-1;
+    lastPhaseName='';
     renderWeatherUI();
-
     log(`Skipped ${seconds} game seconds.`);
   }
 
-  function runCommand(rawCommand) {
-    const parts = rawCommand.trim().replace(/^;/, '').trim().split(/\s+/);
-    const command = (parts[0] || '').toLowerCase();
-    const arg = (parts[1] || '').toLowerCase();
-    const amount = parseAmount(parts[1]);
+  function runCommand(raw){
+    const parts=raw.trim().replace(/^;/,'').trim().split(/\s+/);
+    const command=(parts[0]||'').toLowerCase();
+    const arg=(parts[1]||'').toLowerCase();
+    const amount=number(parts[1]);
 
-    try {
-      switch (command) {
-        case 'help':
-          log([
-            ';timespeed <multiplier>',
-            ';timeskip <game-seconds>',
-            ';trigger lightning|transformer|car',
-            ';smite',
-            ';break',
-            ';money add|remove|set <amount>',
-            ';die',
-            ';heal <amount>',
-            ';damage <amount>',
-            ';weather clear|rain|thunder'
-          ].join('\n'));
+    switch(command){
+      case 'help':
+        log([
+          ';timespeed <multiplier>',
+          ';timeskip <game-seconds>',
+          ';trigger lightning|transformer|car',
+          ';smite',
+          ';break',
+          ';money add|remove|set <amount>',
+          ';die',
+          ';heal <amount>',
+          ';damage <amount>',
+          ';weather clear|rain|thunder',
+          ';badge list',
+          ';badge add <badge-id>',
+          ';badge remove <badge-id>'
+        ].join('\n'));
+        break;
+
+      case 'timespeed':
+        if(amount===null||amount<0){
+          log('Usage: ;timespeed <non-negative multiplier>');
           break;
+        }
+        debugTimeSpeed=amount;
+        log(`Time speed set to ${debugTimeSpeed}x.`);
+        break;
 
-        case 'timespeed':
-          if (amount === null || amount < 0) {
-            log('Usage: ;timespeed <non-negative multiplier>');
-            break;
-          }
-          timeSpeed = amount;
-          log(`Day/night speed set to ${timeSpeed}x.`);
+      case 'timeskip':
+        if(amount===null){
+          log('Usage: ;timeskip <game-seconds>');
           break;
+        }
+        skipTime(amount);
+        break;
 
-        case 'timeskip':
-          if (amount === null) {
-            log('Usage: ;timeskip <game-seconds>');
-            break;
-          }
-          skipTime(amount);
-          break;
-
-        case 'trigger':
-          // Only named, known game events are callable from the console.
-          if (arg === 'lightning') {
-            triggerLightningStrike(false);
-          } else if (arg === 'transformer') {
-            triggerTransformerStrike();
-          } else if (arg === 'car') {
-            triggerCarEvent();
-          } else {
-            log('Usage: ;trigger lightning|transformer|car');
-            break;
-          }
-          log(`Triggered ${arg}.`);
-          break;
-
-        case 'smite':
-          triggerLightningStrike(true);
-          log('Triggered a player-targeted lightning strike.');
-          break;
-
-        case 'break':
+      case 'trigger':
+        if(arg==='lightning'){
+          triggerLightningStrike(false);
+        }else if(arg==='transformer'){
           triggerTransformerStrike();
-          log('Triggered transformer damage.');
+        }else if(arg==='car'){
+          triggerCarEvent();
+        }else{
+          log('Usage: ;trigger lightning|transformer|car');
           break;
+        }
+        log(`Triggered ${arg}.`);
+        break;
 
-        case 'money': {
-          const money = parseAmount(parts[2]);
+      case 'smite':
+        triggerLightningStrike(true);
+        log('Triggered a player-targeted lightning strike.');
+        break;
 
-          if (!['add', 'remove', 'set'].includes(arg) ||
-              money === null || money < 0) {
-            log('Usage: ;money add|remove|set <amount>');
-            break;
-          }
+      case 'break':
+        triggerTransformerStrike();
+        log('Triggered transformer damage.');
+        break;
 
-          if (arg === 'add') {
-            addWalletTransaction(money, 'Debug console');
-          } else if (arg === 'remove') {
-            addWalletTransaction(-money, 'Debug console');
-          } else {
-            player.balance = Math.round(money * 100) / 100;
-            renderWalletUI();
-            if (vendingOpen) renderVendingUI();
-          }
+      case 'money':{
+        const money=number(parts[2]);
 
-          log(`Balance: $${player.balance.toFixed(2)}`);
+        if(!['add','remove','set'].includes(arg)||money===null||money<0){
+          log('Usage: ;money add|remove|set <amount>');
           break;
         }
 
-        case 'die':
-          triggerPlayerDeath();
-          log('Triggered player death.');
-          break;
+        if(arg==='add'){
+          addWalletTransaction(money,'Debug console');
+        }else if(arg==='remove'){
+          addWalletTransaction(-money,'Debug console');
+        }else{
+          player.balance=Math.round(money*100)/100;
+          renderWalletUI();
+          if(vendingOpen)renderVendingUI();
+        }
 
-        case 'heal':
-          if (amount === null || amount < 0) {
-            log('Usage: ;heal <amount>');
-            break;
-          }
-          player.health = Math.min(player.maxHealth, player.health + amount);
-          log(`Health: ${player.health.toFixed(1)}`);
-          break;
-
-        case 'damage':
-          if (amount === null || amount < 0) {
-            log('Usage: ;damage <amount>');
-            break;
-          }
-          player.health = Math.max(0, player.health - amount);
-          player.damageFlash = 1;
-          if (player.health <= 0) triggerPlayerDeath();
-          log(`Health: ${player.health.toFixed(1)}`);
-          break;
-
-        case 'weather':
-          if (!['clear', 'rain', 'thunder'].includes(arg)) {
-            log('Usage: ;weather clear|rain|thunder');
-            break;
-          }
-
-          currentWeather = arg === 'clear' ? 'Clear'
-            : arg === 'rain' ? 'Rain'
-            : 'Thunder';
-
-          if (sevenDayForecast[0]) {
-            sevenDayForecast[0].weather = currentWeather;
-          }
-
-          weatherTimer = 0;
-          if (typeof setRainVisible === 'function') {
-            setRainVisible(currentWeather !== 'Clear');
-          }
-          renderWeatherUI();
-          log(`Weather set to ${currentWeather}.`);
-          break;
-
-        default:
-          log(`Unknown command: ${rawCommand}. Type ;help.`);
+        log(`Balance: $${player.balance.toFixed(2)}`);
+        break;
       }
-    } catch (error) {
-      log(`Command failed: ${error.message}`);
+
+      case 'die':
+        triggerPlayerDeath();
+        log('Triggered player death.');
+        break;
+
+      case 'heal':
+        if(amount===null||amount<0){
+          log('Usage: ;heal <amount>');
+          break;
+        }
+        player.health=Math.min(player.maxHealth,player.health+amount);
+        log(`Health: ${player.health.toFixed(1)}`);
+        break;
+
+      case 'damage':
+        if(amount===null||amount<0){
+          log('Usage: ;damage <amount>');
+          break;
+        }
+        player.health=Math.max(0,player.health-amount);
+        player.damageFlash=1;
+        if(player.health<=0)triggerPlayerDeath();
+        log(`Health: ${player.health.toFixed(1)}`);
+        break;
+
+      case 'weather':
+        if(!['clear','rain','thunder'].includes(arg)){
+          log('Usage: ;weather clear|rain|thunder');
+          break;
+        }
+
+        currentWeather=arg==='clear'?'Clear':
+                        arg==='rain'?'Rain':
+                        'Thunder';
+
+        if(sevenDayForecast[0]){
+          sevenDayForecast[0].weather=currentWeather;
+        }
+
+        weatherTimer=0;
+        if(typeof setRainVisible==='function'){
+          setRainVisible(currentWeather!=='Clear');
+        }
+
+        renderWeatherUI();
+        log(`Weather set to ${currentWeather}.`);
+        break;
+
+      case 'badge':{
+        const action=(parts[1]||'').toLowerCase();
+        const badgeId=(parts[2]||'').toLowerCase();
+
+        if(action==='list'){
+          const unlocked=BADGE_DEFS
+            .filter(badge=>unlockedBadges[badge.id])
+            .map(badge=>badge.id);
+
+          log(`Unlocked: ${unlocked.length?unlocked.join(', '):'none'}`);
+          log(`Available: ${BADGE_DEFS.map(badge=>badge.id).join(', ')}`);
+          break;
+        }
+
+        if(!['add','remove'].includes(action)||!badgeId){
+          log('Usage: ;badge list');
+          log('       ;badge add <badge-id>');
+          log('       ;badge remove <badge-id>');
+          break;
+        }
+
+        const badge=BADGE_DEFS.find(item=>item.id===badgeId);
+        if(!badge){
+          log(`Unknown badge ID: ${badgeId}`);
+          log(`Available IDs: ${BADGE_DEFS.map(item=>item.id).join(', ')}`);
+          break;
+        }
+
+        if(action==='add'){
+          unlockedBadges[badgeId]=true;
+          log(`Added badge: ${badge.name}`);
+        }else{
+          delete unlockedBadges[badgeId];
+          log(`Removed badge: ${badge.name}`);
+        }
+
+        try{
+          localStorage.setItem(
+            BADGES_STORAGE_KEY,
+            JSON.stringify(unlockedBadges)
+          );
+        }catch(error){}
+
+        renderBadgesUI();
+        break;
+      }
+
+      default:
+        log(`Unknown command: ${raw}. Type ;help.`);
     }
   }
 
-  input.addEventListener('keydown', event => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    runCommand(input.value);
-    input.value = '';
+  input.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){
+      event.preventDefault();
+      runCommand(input.value);
+      input.value='';
+    }
   });
 
-  window.addEventListener('keydown', event => {
-    if (event.ctrlKey && (event.code === 'Slash' || event.key === '/')) {
+  window.addEventListener('keydown',event=>{
+    if(event.ctrlKey&&(event.code==='Slash'||event.key==='/')){
       event.preventDefault();
       event.stopImmediatePropagation();
 
-      const opening = panel.style.display === 'none';
-      panel.style.display = opening ? 'block' : 'none';
+      const opening=panel.style.display==='none';
+      panel.style.display=opening?'block':'none';
 
-      if (opening) {
-        Object.keys(keys).forEach(code => { keys[code] = false; });
+      if(opening){
+        Object.keys(keys).forEach(code=>keys[code]=false);
         input.focus();
       }
       return;
     }
 
-    if (panel.style.display !== 'none' && event.target !== input) {
+    if(panel.style.display!=='none'&&event.target!==input){
       event.stopImmediatePropagation();
     }
-  }, true);
+  },true);
 
   log('Ready. Type ;help for commands.');
 })();
