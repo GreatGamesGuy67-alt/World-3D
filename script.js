@@ -375,7 +375,26 @@ const wantsRun=!!(keys['ShiftLeft']||keys['ShiftRight'])&&!player.isCrouching,si
 if(keys['KeyW'])moveDirVec.add(forwardVec);if(keys['KeyS'])moveDirVec.sub(forwardVec);if(keys['KeyD'])moveDirVec.add(rightVec);if(keys['KeyA'])moveDirVec.sub(rightVec);
 const isMoving=moveDirVec.lengthSq()>0;isRunning=wantsRun&&isMoving&&player.stamina>1;const moveSpeed=player.isCrouching?4:(isRunning?12.5:7);
 if(isMoving){moveDirVec.normalize();player.position.x+=moveDirVec.x*moveSpeed*dt;player.position.z+=moveDirVec.z*moveSpeed*dt;horizSpeed=moveSpeed;}
-player.position.x=THREE.MathUtils.clamp(player.position.x,-MAX_BOUND,MAX_BOUND);player.position.z=THREE.MathUtils.clamp(player.position.z,-MAX_BOUND,MAX_BOUND);resolveWorldCollisions();
+// Replace these two lines in animate():
+// player.position.x=THREE.MathUtils.clamp(player.position.x,-MAX_BOUND,MAX_BOUND);
+// player.position.z=THREE.MathUtils.clamp(player.position.z,-MAX_BOUND,MAX_BOUND);
+
+// With this corridor-aware boundary check:
+const ROAD_WALK_MAX_X = 6.9 - player.radius; // 6.52 (outer edge of both sidewalks)
+const EXTENDED_MAX_Z = _halfBorder + 200 - 0.6; // 239.4 (200 units past the 40 border)
+
+if (Math.abs(player.position.z) > MAX_BOUND) {
+  // Past Z = ±39.4: keep player inside the road + sidewalk corridor, and cap Z at ±239.4
+  player.position.x = THREE.MathUtils.clamp(player.position.x, -ROAD_WALK_MAX_X, ROAD_WALK_MAX_X);
+  player.position.z = THREE.MathUtils.clamp(player.position.z, -EXTENDED_MAX_Z, EXTENDED_MAX_Z);
+} else {
+  // Inside main 80x80 platform: normal ±39.4 X limit, and allow walking onto the Z corridor if within road/sidewalk width
+  player.position.x = THREE.MathUtils.clamp(player.position.x, -MAX_BOUND, MAX_BOUND);
+  if (Math.abs(player.position.x) > ROAD_WALK_MAX_X) {
+    player.position.z = THREE.MathUtils.clamp(player.position.z, -MAX_BOUND, MAX_BOUND);
+  }
+}
+
 player.currentHeight=THREE.MathUtils.lerp(player.currentHeight,player.isCrouching?player.crouchHeight:player.standingHeight,12*dt);player.velocity.y-=20*dt;player.position.y+=player.velocity.y*dt;
 const floor=player.groundY+player.currentHeight;if(player.position.y<=floor){player.position.y=floor;player.velocity.y=0;player.isGrounded=true;}else player.isGrounded=false;
 if(isRunning){player.stamina=Math.max(0,player.stamina-22*dt);player.staminaRegenDelay=.2;}else if(!player.isGrounded)player.staminaRegenDelay=Math.max(player.staminaRegenDelay,.2);else if(!wantsRun){if(player.staminaRegenDelay>0)player.staminaRegenDelay=Math.max(0,player.staminaRegenDelay-dt);else player.stamina=Math.min(player.maxStamina,player.stamina+16*dt);}
@@ -407,23 +426,25 @@ renderer.render(scene,camera);
 if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize();if(pendingPhotoCapture){pendingPhotoCapture=false;capture144pFrame();}if(shouldUpdateViewfinder){drawViewfinderToLowRes(cfg);const pv=$('cam-live-preview');if(pv)pv.src=lowResCanvas.toDataURL('image/jpeg',.35);}}
 }
 }
-// Standalone Multiplayer / Server + Singleplayer + Accounts + Chat
-// Standalone multiplayer mode, accounts, chat, nametags, animations, and world time sync
+// Complete standalone multiplayer block
 (function installWorld3DMultiplayer() {
   let mode = null;
-  let username = '';
+  let username = 'Player';
   let accountMode = 'login';
-  let pollingActive = false;
+  let mpTimer = null;
+  let chatTimer = null;
   let idleTimer = null;
-  let idle = false;
-  let lastChatText = '';
-
-  const remotes = new Map();
+  let isIdle = false;
+  let gameStarted = false;
   let syncedWorldTime = null;
 
-  // Shared server world time
+  const CHAT_POOL = 'World3D_Chat';
+  const remotes = new Map();
+  const chatMessages = [];
+
+  // Wrap day/night updates so multiplayer uses the server clock.
   const originalDayNightUpdate = updateDayNightCycle;
-  updateDayNightCycle = function (dt) {
+  updateDayNightCycle = function(dt) {
     if (mode === 'server' && syncedWorldTime) {
       if (Number.isFinite(syncedWorldTime.cycleElapsed)) {
         cycleElapsed = syncedWorldTime.cycleElapsed;
@@ -446,6 +467,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     originalDayNightUpdate(dt);
   };
 
+  // Startup overlay
   const overlay = document.createElement('div');
   Object.assign(overlay.style, {
     position: 'fixed',
@@ -461,26 +483,46 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
   overlay.innerHTML = `
     <div style="width:min(420px,calc(100vw - 28px));padding:22px;border:1px solid #38bdf8;border-radius:16px;background:#020617dd;color:#e2e8f0;box-shadow:0 20px 60px #000a;">
       <div style="font-size:24px;font-weight:900;text-align:center;">WORLD 3D</div>
-      <div style="text-align:center;color:#94a3b8;font-size:12px;margin:6px 0 18px;">Choose a mode</div>
+      <div style="text-align:center;color:#94a3b8;font-size:12px;margin:6px 0 18px;">
+        Choose a mode
+      </div>
 
       <div id="mp-mode-select" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        <button id="mp-singleplayer" type="button" style="padding:14px;border:0;border-radius:10px;background:#334155;color:white;font-weight:800;cursor:pointer;">SINGLEPLAYER</button>
-        <button id="mp-server" type="button" style="padding:14px;border:0;border-radius:10px;background:#0284c7;color:white;font-weight:800;cursor:pointer;">SERVER</button>
+        <button id="mp-singleplayer" type="button"
+          style="padding:14px;border:0;border-radius:10px;background:#334155;color:white;font-weight:800;">
+          SINGLEPLAYER
+        </button>
+        <button id="mp-server" type="button"
+          style="padding:14px;border:0;border-radius:10px;background:#0284c7;color:white;font-weight:800;">
+          SERVER
+        </button>
       </div>
 
       <div id="mp-account" style="display:none;margin-top:14px;">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:9px;">
-          <button id="mp-login" type="button" style="padding:8px;border:1px solid #38bdf8;border-radius:8px;background:#0c4a6e;color:white;font-weight:800;">LOGIN</button>
-          <button id="mp-register" type="button" style="padding:8px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:white;font-weight:800;">REGISTER</button>
+          <button id="mp-login" type="button"
+            style="padding:8px;border:1px solid #38bdf8;border-radius:8px;background:#0c4a6e;color:white;font-weight:800;">
+            LOGIN
+          </button>
+          <button id="mp-register" type="button"
+            style="padding:8px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:white;font-weight:800;">
+            REGISTER
+          </button>
         </div>
 
-        <input id="mp-username" maxlength="16" autocomplete="username" placeholder="Username"
+        <input id="mp-username" maxlength="16" autocomplete="username"
+          placeholder="Username"
           style="box-sizing:border-box;width:100%;padding:10px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;">
-        <input id="mp-password" maxlength="64" autocomplete="current-password" type="password" placeholder="Password"
+        <input id="mp-password" maxlength="64" autocomplete="current-password"
+          type="password" placeholder="Password"
           style="box-sizing:border-box;width:100%;padding:10px;margin-top:8px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;">
         <button id="mp-account-submit" type="button"
-          style="width:100%;margin-top:10px;padding:11px;border:0;border-radius:8px;background:#22c55e;color:white;font-weight:900;">LOGIN</button>
-        <div id="mp-account-status" style="min-height:16px;margin-top:8px;color:#f87171;font-size:12px;text-align:center;"></div>
+          style="width:100%;margin-top:10px;padding:11px;border:0;border-radius:8px;background:#22c55e;color:white;font-weight:900;">
+          LOGIN
+        </button>
+        <div id="mp-account-status"
+          style="min-height:16px;margin-top:8px;color:#f87171;font-size:12px;text-align:center;">
+        </div>
       </div>
     </div>
   `;
@@ -489,15 +531,16 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
 
   function cleanName(value) {
     return String(value || '')
-      .replace(/[^\w\s-]/g, '')
-      .trim()
-      .slice(0, 16) || 'Player';
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 16)
+      .replace(/^_+|_+$/g, '') || 'Player';
   }
 
   function setAccountMode(nextMode) {
     accountMode = nextMode;
     $('mp-account-submit').textContent =
       nextMode === 'login' ? 'LOGIN' : 'CREATE ACCOUNT';
+
     $('mp-login').style.borderColor =
       nextMode === 'login' ? '#38bdf8' : '#475569';
     $('mp-register').style.borderColor =
@@ -507,13 +550,21 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
   function startSelectedMode() {
     window.world3dMode = mode;
     overlay.style.display = 'none';
-    startGame();
+
+    if (!gameStarted) {
+      gameStarted = true;
+      startGame();
+    }
   }
+
+  $('mp-login').addEventListener('click', () => setAccountMode('login'));
+  $('mp-register').addEventListener('click', () => setAccountMode('register'));
+  setAccountMode('login');
 
   $('mp-singleplayer').addEventListener('click', () => {
     mode = 'single';
     username = 'Player';
-    MPAPI.stopPolling();
+    stopMultiplayer();
     startSelectedMode();
   });
 
@@ -523,39 +574,74 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     $('mp-account').style.display = 'block';
   });
 
-  $('mp-login').addEventListener('click', () => setAccountMode('login'));
-  $('mp-register').addEventListener('click', () => setAccountMode('register'));
-  setAccountMode('login');
-
   $('mp-account-submit').addEventListener('click', async () => {
     const status = $('mp-account-status');
     const name = cleanName($('mp-username').value);
     const password = $('mp-password').value;
+    const button = $('mp-account-submit');
 
     if (name.length < 3) {
       status.textContent = 'Username must be at least 3 characters.';
       return;
     }
+
     if (password.length < 4) {
       status.textContent = 'Password must be at least 4 characters.';
       return;
     }
 
     if (typeof createEncryptedAccount !== 'function' ||
-        typeof loadEncryptedAccount !== 'function') {
-      status.textContent = 'API.js must be loaded before script.js.';
+        typeof loadEncryptedAccount !== 'function' ||
+        typeof loadPool !== 'function') {
+      status.textContent = 'MPAPI.js and API.js must be loaded.';
       return;
     }
 
+    button.disabled = true;
+
     try {
+      const poolName = `User_${name}`;
+
       if (accountMode === 'register') {
-        await createEncryptedAccount(name, password, {
+        status.textContent = 'Checking username...';
+
+        let existing;
+        try {
+          existing = await loadPool(poolName);
+        } catch (_) {
+          existing = null;
+        }
+
+        if (existing && existing.data) {
+          status.textContent =
+            'That username is already registered. Choose another.';
+          return;
+        }
+
+        if (existing && existing.error !== 'Not found') {
+          status.textContent =
+            'Could not verify the username. Try again later.';
+          return;
+        }
+
+        status.textContent = 'Creating account...';
+
+        const result = await createEncryptedAccount(name, password, {
           role: name === 'Owner_Matty' ? 'owner' : 'player'
         });
+
+        if (!result || result.error || result.status !== 'saved') {
+          status.textContent = 'Account creation failed.';
+          return;
+        }
       } else {
+        status.textContent = 'Logging in...';
+
         const account = await loadEncryptedAccount(name, password);
+
         if (!account) {
-          status.textContent = 'Account not found or wrong password.';
+          status.textContent =
+            'Account not found or the password is incorrect.';
           return;
         }
       }
@@ -564,17 +650,25 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
       MPAPI.setUsername(name);
       status.textContent = '';
       startSelectedMode();
-    } catch (error) {
-      status.textContent = 'Unable to access your account.';
+    } catch (_) {
+      status.textContent = 'Account request failed.';
+    } finally {
+      button.disabled = false;
     }
   });
 
+  // Remote avatar with nametag
   function makeRemotePlayer() {
     const group = new THREE.Group();
 
     const pants = new THREE.MeshStandardMaterial({ color: 0x1e293b });
     const shirt = new THREE.MeshStandardMaterial({ color: 0x0284c7 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xf1c27d });
+    const shoes = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+
+    const pelvis = new THREE.Group();
+    pelvis.position.y = .92;
+    group.add(pelvis);
 
     const torso = new THREE.Mesh(
       new THREE.CylinderGeometry(.19, .16, .75, 10),
@@ -582,6 +676,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     );
     torso.position.y = .98;
     torso.castShadow = true;
+    pelvis.add(torso);
 
     const head = new THREE.Mesh(
       new THREE.SphereGeometry(.14, 12, 10),
@@ -589,39 +684,47 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     );
     head.position.y = 1.55;
     head.castShadow = true;
+    pelvis.add(head);
 
-    const leftLeg = new THREE.Group();
-    const rightLeg = new THREE.Group();
-    leftLeg.position.set(-.11, .62, 0);
-    rightLeg.position.set(.11, .62, 0);
+    function makeArm(side) {
+      const arm = new THREE.Group();
+      arm.position.set(side * .25, 1.25, 0);
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(.045, .038, .55, 8),
+        shirt
+      );
+      mesh.position.y = -.28;
+      arm.add(mesh);
+      pelvis.add(arm);
+      return arm;
+    }
 
-    const leftLegMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(.07, .055, .55, 8),
-      pants
-    );
-    leftLegMesh.position.y = -.28;
-    leftLeg.add(leftLegMesh);
+    function makeLeg(side) {
+      const leg = new THREE.Group();
+      leg.position.set(side * .11, .62, 0);
 
-    const rightLegMesh = leftLegMesh.clone();
-    rightLeg.add(rightLegMesh);
+      const upper = new THREE.Mesh(
+        new THREE.CylinderGeometry(.07, .055, .55, 8),
+        pants
+      );
+      upper.position.y = -.28;
+      leg.add(upper);
 
-    const leftArm = new THREE.Group();
-    const rightArm = new THREE.Group();
-    leftArm.position.set(-.25, 1.25, 0);
-    rightArm.position.set(.25, 1.25, 0);
+      const shoe = new THREE.Mesh(
+        new THREE.BoxGeometry(.13, .08, .24),
+        shoes
+      );
+      shoe.position.set(0, -.58, -.05);
+      leg.add(shoe);
 
-    const leftArmMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(.045, .038, .55, 8),
-      shirt
-    );
-    leftArmMesh.position.y = -.28;
-    leftArm.add(leftArmMesh);
+      pelvis.add(leg);
+      return leg;
+    }
 
-    const rightArmMesh = leftArmMesh.clone();
-    rightArm.add(rightArmMesh);
-
-    group.add(torso, head, leftLeg, rightLeg, leftArm, rightArm);
-    group.userData.parts = { leftLeg, rightLeg, leftArm, rightArm };
+    const leftArm = makeArm(-1);
+    const rightArm = makeArm(1);
+    const leftLeg = makeLeg(-1);
+    const rightLeg = makeLeg(1);
 
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -643,10 +746,17 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     label.position.y = 2.05;
     group.add(label);
 
-    group.userData.label = label;
-    group.userData.canvas = canvas;
-    group.userData.context = context;
-    group.userData.texture = texture;
+    group.userData = {
+      pelvis,
+      leftArm,
+      rightArm,
+      leftLeg,
+      rightLeg,
+      label,
+      canvas,
+      context,
+      texture
+    };
 
     scene.add(group);
     return group;
@@ -655,10 +765,9 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
   function updateNameplate(remote, name) {
     const canvas = remote.userData.canvas;
     const context = remote.userData.context;
-    context.clearRect(0, 0, canvas.width, canvas.height);
 
+    context.clearRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = 'rgba(2,6,23,.88)';
-    context.beginPath();
     context.fillRect(8, 8, 240, 48);
 
     context.fillStyle = '#ffffff';
@@ -671,6 +780,8 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
   }
 
   function animateRemotes() {
+    const now = performance.now() / 190;
+
     remotes.forEach(remote => {
       if (remote.userData.targetX === undefined) return;
 
@@ -682,25 +793,77 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
         (remote.userData.targetY - remote.position.y) * .18;
       remote.rotation.y = remote.userData.targetYaw || 0;
 
-      const parts = remote.userData.parts;
-      const phase = performance.now() / 190;
+      const state = remote.userData.animState || 'idle';
+      const timer = remote.userData.animTimer || 0;
+      const parts = remote.userData;
 
-      if (remote.userData.running) {
-        const swing = Math.sin(phase) * .75;
+      if (state === 'dead') {
+        remote.visible = true;
+        parts.pelvis.position.y = .28;
+        parts.pelvis.rotation.x = 1.35;
+        parts.leftLeg.rotation.x = -.5;
+        parts.rightLeg.rotation.x = -.5;
+        parts.leftArm.rotation.x = 1.4;
+        parts.rightArm.rotation.x = 1.1;
+      } else if (state === 'rebirth') {
+        const t = Math.min(1, timer / 2.3);
+        parts.pelvis.position.y = -.65 + t * 1.57;
+        parts.pelvis.rotation.x = 0;
+        parts.leftArm.rotation.x = 1.9;
+        parts.rightArm.rotation.x = 1.9;
+        parts.leftLeg.rotation.x = .5;
+        parts.rightLeg.rotation.x = .5;
+      } else if (state === 'car_hit') {
+        const t = Math.min(1, timer / 1.1);
+        parts.pelvis.position.y = Math.max(.28, .92 + Math.sin(t * Math.PI) * 1.3);
+        parts.pelvis.rotation.x = t * 1.35;
+        parts.leftLeg.rotation.x = -.4;
+        parts.rightLeg.rotation.x = .3;
+        parts.leftArm.rotation.x = 1.4;
+        parts.rightArm.rotation.x = 1.1;
+      } else if (state === 'car_dodge') {
+        const t = Math.min(1, timer / .85);
+        parts.pelvis.position.y = .92 + Math.sin(t * Math.PI) * .95;
+        parts.pelvis.rotation.x = -.35 * Math.sin(t * Math.PI);
+        parts.leftLeg.rotation.x = .85;
+        parts.rightLeg.rotation.x = .65;
+        parts.leftArm.rotation.x = 1.2;
+        parts.rightArm.rotation.x = 1.2;
+      } else if (state === 'lightning') {
+        const swing = Math.sin(now) * .25;
+        parts.pelvis.position.y = .98;
+        parts.pelvis.rotation.x = -.25;
+        parts.leftLeg.rotation.x = swing;
+        parts.rightLeg.rotation.x = -swing;
+        parts.leftArm.rotation.x = 2.3;
+        parts.rightArm.rotation.x = 2.3;
+      } else if (remote.userData.running) {
+        const swing = Math.sin(now) * .75;
         parts.leftLeg.rotation.x = swing;
         parts.rightLeg.rotation.x = -swing;
         parts.leftArm.rotation.x = -swing * .5;
         parts.rightArm.rotation.x = swing * .5;
+        parts.pelvis.position.y = .92;
+        parts.pelvis.rotation.x = 0;
       } else if (remote.userData.crouching) {
+        parts.pelvis.position.y = .56;
+        parts.pelvis.rotation.x = -.12;
         parts.leftLeg.rotation.x = .85;
         parts.rightLeg.rotation.x = .85;
-        parts.leftLeg.rotation.z = 0;
-        parts.rightLeg.rotation.z = 0;
+        parts.leftArm.rotation.x = .18;
+        parts.rightArm.rotation.x = .18;
       } else {
+        parts.pelvis.position.y = .92;
+        parts.pelvis.rotation.x = 0;
         parts.leftLeg.rotation.x *= .82;
         parts.rightLeg.rotation.x *= .82;
         parts.leftArm.rotation.x *= .82;
         parts.rightArm.rotation.x *= .82;
+      }
+
+      if (remote.userData.held === 'phone' ||
+          remote.userData.held === 'card') {
+        parts.rightArm.rotation.x = .95;
       }
     });
 
@@ -708,6 +871,22 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
   }
 
   animateRemotes();
+
+  function getAnimState() {
+    if (player.isDead) return 'dead';
+    if (rebirthAnim?.active) return 'rebirth';
+    if (lightningAnim?.active) return 'lightning';
+    if (carEvent?.active && carEvent.phase === 'hit_anim') return 'car_hit';
+    if (carEvent?.active && carEvent.phase === 'dodge_anim') return 'car_dodge';
+    return 'idle';
+  }
+
+  function getAnimTimer() {
+    if (rebirthAnim?.active) return rebirthAnim.timer;
+    if (lightningAnim?.active) return lightningAnim.timer;
+    if (carEvent?.active) return carEvent.animTimer;
+    return 0;
+  }
 
   function getLocalPlayerState() {
     const moving =
@@ -724,8 +903,12 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
       crouch: Boolean(player.isCrouching),
       ground: Boolean(player.isGrounded),
       held: getHeldItem()?.type || '',
+      heldItem: getHeldItem()?.type || '',
       flashlightOn: Boolean(flashlightOn),
-      bandaid: player.activeBandaidTimer > 0
+      bandaid: player.activeBandaidTimer > 0,
+      animState: getAnimState(),
+      animTimer: getAnimTimer(),
+      dead: Boolean(player.isDead)
     };
   }
 
@@ -735,10 +918,12 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     }
 
     const seen = new Set();
+
     (response.players || []).forEach(peer => {
       seen.add(peer.id);
 
       let remote = remotes.get(peer.id);
+
       if (!remote) {
         remote = makeRemotePlayer();
         remotes.set(peer.id, remote);
@@ -749,10 +934,17 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
       remote.userData.targetY =
         peer.ground === false
           ? (peer.y || 1.66) - 1.66
-          : (peer.crouch ? .56 : .92);
+          : peer.crouch ? .56 : .92;
       remote.userData.targetYaw = peer.yaw || 0;
       remote.userData.running = Boolean(peer.run);
       remote.userData.crouching = Boolean(peer.crouch);
+      remote.userData.held = peer.heldItem || peer.held || '';
+      remote.userData.animState = peer.animState || 'idle';
+      remote.userData.animTimer = peer.animTimer || 0;
+
+      if (peer.dead) {
+        remote.userData.animState = 'dead';
+      }
 
       updateNameplate(remote, peer.name || 'Player');
     });
@@ -765,57 +957,344 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     });
   }
 
-  function startPolling() {
-    if (typeof MPAPI === 'undefined') return;
+  async function multiplayerTick() {
+    if (isIdle || mode !== 'server' || document.hidden) return;
 
-    MPAPI.setUsername(username);
-    MPAPI.startPolling(
-      getLocalPlayerState,
-      applyServerPlayers,
-      () => {}
-    );
+    try {
+      const response = await MPAPI.sync(getLocalPlayerState());
+      applyServerPlayers(response);
+    } catch (_) {}
   }
 
-  let idleWasActive = false;
+  function startMultiplayer() {
+    if (mode !== 'server') return;
 
+    MPAPI.setUsername(username);
+
+    clearInterval(mpTimer);
+    mpTimer = setInterval(multiplayerTick, 250);
+    multiplayerTick();
+
+    clearInterval(chatTimer);
+    chatTimer = setInterval(loadChat, 2000);
+    loadChat();
+
+    chatPanel.style.display = 'block';
+  }
+
+  function stopMultiplayer() {
+    clearInterval(mpTimer);
+    clearInterval(chatTimer);
+    mpTimer = null;
+    chatTimer = null;
+
+    remotes.forEach(remote => scene.remove(remote));
+    remotes.clear();
+
+    if (chatPanel) chatPanel.style.display = 'none';
+  }
+
+  // Chat panel
+  const chatPanel = document.createElement('div');
+  Object.assign(chatPanel.style, {
+    display: 'none',
+    position: 'fixed',
+    left: '12px',
+    bottom: '12px',
+    width: 'min(330px,calc(100vw - 24px))',
+    zIndex: '700',
+    border: '1px solid rgba(56,189,248,.45)',
+    borderRadius: '10px',
+    background: 'rgba(2,6,23,.78)',
+    color: '#e2e8f0',
+    font: '12px system-ui'
+  });
+
+  chatPanel.innerHTML = `
+    <div id="mp-chat-output"
+      style="height:100px;overflow-y:auto;padding:8px;white-space:pre-wrap;"></div>
+    <input id="mp-chat-input" maxlength="140" placeholder="Chat..."
+      style="box-sizing:border-box;width:100%;border:0;border-top:1px solid #334155;background:#0f172a;color:white;padding:8px;font:12px system-ui;">
+  `;
+
+  document.body.appendChild(chatPanel);
+
+  async function loadChat() {
+    if (mode !== 'server') return;
+
+    try {
+      const result = await loadPool(CHAT_POOL);
+
+      if (result?.data?.messages) {
+        const messages = result.data.messages.slice(-30);
+        chatMessages.splice(0, chatMessages.length, ...messages);
+
+        $('mp-chat-output').textContent = messages
+          .map(message => `<${message.name}> ${message.text}`)
+          .join('\n');
+
+        $('mp-chat-output').scrollTop =
+          $('mp-chat-output').scrollHeight;
+      }
+    } catch (_) {}
+  }
+
+  async function sendChat(text) {
+    const cleanText = String(text || '').trim().slice(0, 140);
+    if (!cleanText) return;
+
+    try {
+      let result;
+      try {
+        result = await loadPool(CHAT_POOL);
+      } catch (_) {
+        result = null;
+      }
+
+      const messages =
+        result?.data?.messages?.slice(-99) || [];
+
+      messages.push({
+        name: username,
+        text: cleanText,
+        time: Date.now()
+      });
+
+      await patchPool(CHAT_POOL, { messages });
+
+      $('mp-chat-input').value = '';
+      loadChat();
+    } catch (_) {}
+  }
+
+  $('mp-chat-input').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      sendChat($('mp-chat-input').value);
+    }
+  });
+
+  // Five-minute inactivity handling
   function registerActivity() {
-    idleWasActive = false;
-    idle = false;
-
     clearTimeout(idleTimer);
+
+    if (isIdle) {
+      isIdle = false;
+      if (mode === 'server') startMultiplayer();
+    }
+
     idleTimer = setTimeout(() => {
-      idle = true;
-      idleWasActive = true;
-      MPAPI.stopPolling();
+      isIdle = true;
+      stopMultiplayer();
     }, 5 * 60 * 1000);
   }
 
-  ['keydown', 'mousemove', 'mousedown', 'touchstart', 'wheel'].forEach(type => {
-    window.addEventListener(type, () => {
-      if (idleWasActive) {
-        idle = false;
-        idleWasActive = false;
-        startPolling();
-      }
-      registerActivity();
-    }, { passive: true });
+  ['keydown', 'mousemove', 'mousedown',
+   'touchstart', 'wheel'].forEach(type => {
+    window.addEventListener(type, registerActivity, { passive: true });
   });
 
-  const originalStartGame = startGame;
-  startGame = function () {
-    if (mode === 'server') {
-      startPolling();
-      registerActivity();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopMultiplayer();
+    } else if (mode === 'server' && !isIdle) {
+      startMultiplayer();
     }
+  });
 
+  window.addEventListener('pagehide', stopMultiplayer);
+
+  const originalStartGame = startGame;
+  startGame = function() {
+    if (!gameStarted) return;
+    if (mode === 'server') startMultiplayer();
     originalStartGame();
   };
+
+  // Single-player-only commands
+  (function installSingleplayerDebug() {
+    let timeSpeed = 1;
+    const originalUpdate = updateDayNightCycle;
+
+    updateDayNightCycle = function(dt) {
+      originalUpdate(dt * timeSpeed);
+    };
+
+    const panel = document.createElement('div');
+    Object.assign(panel.style, {
+      display: 'none',
+      position: 'fixed',
+      top: '12px',
+      right: '12px',
+      width: 'min(370px,calc(100vw - 24px))',
+      padding: '10px',
+      border: '1px solid #38bdf8',
+      borderRadius: '8px',
+      background: 'rgba(2,6,23,.96)',
+      color: '#e2e8f0',
+      font: '12px monospace',
+      zIndex: '99999',
+      boxShadow: '0 6px 24px rgba(0,0,0,.5)'
+    });
+
+    const output = document.createElement('div');
+    Object.assign(output.style, {
+      height: '130px',
+      overflowY: 'auto',
+      whiteSpace: 'pre-wrap',
+      marginBottom: '8px'
+    });
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Type ;help';
+    input.autocomplete = 'off';
+
+    Object.assign(input.style, {
+      boxSizing: 'border-box',
+      width: '100%',
+      padding: '8px',
+      border: '1px solid #475569',
+      borderRadius: '5px',
+      background: '#0f172a',
+      color: '#f8fafc',
+      font: '12px monospace'
+    });
+
+    panel.append(output, input);
+    document.body.appendChild(panel);
+
+    const log = text => {
+      output.textContent += text + '\n';
+      output.scrollTop = output.scrollHeight;
+    };
+
+    function number(text) {
+      const value = Number(text);
+      return Number.isFinite(value) ? value : null;
+    }
+
+    function run(raw) {
+      const parts = raw.trim().replace(/^;/, '').trim().split(/\s+/);
+      const command = (parts[0] || '').toLowerCase();
+      const arg = (parts[1] || '').toLowerCase();
+      const amount = number(parts[1]);
+
+      switch (command) {
+        case 'help':
+          log([
+            ';timespeed <multiplier>',
+            ';smite',
+            ';damage <amount>',
+            ';heal <amount>',
+            ';die',
+            ';weather clear|rain|thunder'
+          ].join('\n'));
+          break;
+
+        case 'timespeed':
+          if (amount === null || amount < 0) {
+            log('Usage: ;timespeed <multiplier>');
+          } else {
+            timeSpeed = amount;
+            log(`Time speed set to ${timeSpeed}x.`);
+          }
+          break;
+
+        case 'smite':
+          triggerLightningStrike(true);
+          log('Smited the local player.');
+          break;
+
+        case 'damage':
+          if (amount === null || amount < 0) {
+            log('Usage: ;damage <amount>');
+          } else {
+            player.health = Math.max(0, player.health - amount);
+            player.damageFlash = 1;
+            if (player.health <= 0) triggerPlayerDeath();
+            log(`Health: ${player.health.toFixed(1)}`);
+          }
+          break;
+
+        case 'heal':
+          if (amount === null || amount < 0) {
+            log('Usage: ;heal <amount>');
+          } else {
+            player.health =
+              Math.min(player.maxHealth, player.health + amount);
+            log(`Health: ${player.health.toFixed(1)}`);
+          }
+          break;
+
+        case 'die':
+          triggerPlayerDeath();
+          log('Local player killed.');
+          break;
+
+        case 'weather':
+          if (!['clear', 'rain', 'thunder'].includes(arg)) {
+            log('Usage: ;weather clear|rain|thunder');
+          } else {
+            currentWeather =
+              arg === 'clear' ? 'Clear'
+              : arg === 'rain' ? 'Rain'
+              : 'Thunder';
+
+            if (sevenDayForecast[0]) {
+              sevenDayForecast[0].weather = currentWeather;
+            }
+
+            weatherTimer = 0;
+            if (typeof setRainVisible === 'function') {
+              setRainVisible(currentWeather !== 'Clear');
+            }
+            renderWeatherUI();
+            log(`Weather set to ${currentWeather}.`);
+          }
+          break;
+
+        default:
+          log(`Unknown command: ${raw}. Type ;help.`);
+      }
+    }
+
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      run(input.value);
+      input.value = '';
+    });
+
+    window.addEventListener('keydown', event => {
+      if (!event.ctrlKey ||
+          (event.code !== 'Slash' && event.key !== '/')) return;
+
+      if (window.world3dMode !== 'single') return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      const opening = panel.style.display === 'none';
+      panel.style.display = opening ? 'block' : 'none';
+
+      if (opening) {
+        Object.keys(keys).forEach(code => {
+          keys[code] = false;
+        });
+        input.focus();
+      }
+    }, true);
+  })();
 
   window.World3DMultiplayer = {
     getMode: () => mode,
     getUsername: () => username,
-    stop: () => MPAPI.stopPolling()
+    stop: stopMultiplayer
   };
+
+  // The original load listener at the bottom will call this wrapper.
+  // Removing/replacing the original standalone multiplayer block is required.
 })();
 // Single-player-only debug command panel. Toggle with Ctrl+/
 (function installSingleplayerCommands(){
