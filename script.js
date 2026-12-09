@@ -407,13 +407,594 @@ renderer.render(scene,camera);
 if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize();if(pendingPhotoCapture){pendingPhotoCapture=false;capture144pFrame();}if(shouldUpdateViewfinder){drawViewfinderToLowRes(cfg);const pv=$('cam-live-preview');if(pv)pv.src=lowResCanvas.toDataURL('image/jpeg',.35);}}
 }
 }
-// Standalone debug console. Toggle with Ctrl+/
-// Standalone debug console — toggle with Ctrl+/
-(function installDebugConsole(){
-  let debugTimeSpeed=1;
-  const originalUpdateDayNightCycle=updateDayNightCycle;
+// Standalone Multiplayer / Server + Singleplayer + Accounts + Chat
+(function installWorld3DMultiplayer(){
+  const MP_SERVER='https://greatgamesguy67alt.pythonanywhere.com';
+  const MP_API_KEY='UtilsPoopPeeWhatWhatWasITypingAgainIThinkIForgotOhLookAShinyCloudMyCatIsOnKeyboard0123djijdhbhjiji0123AyooThatsSussyYouRizzSigmaAyooThatDihIsRockSolid';
+  const MP_ROOM='server';
+  const MP_MAX=10;
+  const MP_HEARTBEAT_MS=500;
+  const MP_IDLE_MS=5*60*1000;
+  const MP_CHAT_POOL='Chat_Server';
+
+  let mpMode=null;
+  let mpUsername='';
+  let mpPlayerId=localStorage.getItem('world3d_mp_player_id');
+  if(!mpPlayerId){
+    mpPlayerId=(crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2));
+    localStorage.setItem('world3d_mp_player_id',mpPlayerId);
+  }
+
+  mpPlayerId=mpPlayerId.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,24);
+
+  let mpHeartbeat=null;
+  let mpChatHeartbeat=null;
+  let mpIdleTimer=null;
+  let mpIdle=false;
+  let mpBooted=false;
+  let mpRoom=MP_ROOM;
+  let mpLastActivity=Date.now();
+
+  const remotePlayers=new Map();
+
+  const mpOverlay=document.createElement('div');
+  Object.assign(mpOverlay.style,{
+    position:'fixed',
+    inset:'0',
+    zIndex:'100000',
+    display:'flex',
+    alignItems:'center',
+    justifyContent:'center',
+    background:'linear-gradient(135deg,#020617ee,#0f172aee)',
+    fontFamily:'system-ui,sans-serif'
+  });
+
+  mpOverlay.innerHTML=`
+    <div style="width:min(420px,calc(100vw - 28px));padding:22px;border:1px solid #38bdf8;border-radius:16px;background:#020617dd;color:#e2e8f0;box-shadow:0 20px 60px #000a;">
+      <div style="font-size:24px;font-weight:900;text-align:center;margin-bottom:6px;">WORLD 3D</div>
+      <div id="mp-subtitle" style="text-align:center;color:#94a3b8;font-size:12px;margin-bottom:18px;">Choose a mode</div>
+
+      <div id="mp-mode-buttons" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button id="mp-single" type="button" style="padding:14px;border:0;border-radius:10px;background:#334155;color:white;font-weight:800;cursor:pointer;">SINGLEPLAYER</button>
+        <button id="mp-server" type="button" style="padding:14px;border:0;border-radius:10px;background:#0284c7;color:white;font-weight:800;cursor:pointer;">SERVER</button>
+      </div>
+
+      <div id="mp-account-box" style="display:none;margin-top:14px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:9px;">
+          <button id="mp-login-tab" type="button" style="padding:8px;border:1px solid #38bdf8;border-radius:8px;background:#0c4a6e;color:white;font-weight:800;">LOGIN</button>
+          <button id="mp-register-tab" type="button" style="padding:8px;border:1px solid #475569;border-radius:8px;background:#1e293b;color:white;font-weight:800;">REGISTER</button>
+        </div>
+
+        <input id="mp-username" maxlength="16" placeholder="Username" autocomplete="username"
+          style="box-sizing:border-box;width:100%;padding:10px;margin-bottom8px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;">
+        <input id="mp-password" maxlength="64" placeholder="Password" type="password" autocomplete="current-password"
+          style="box-sizing:border-box;width:100%;padding:10px;margin-top:8px;border:1px solid #475569;border-radius:8px;background:#0f172a;color:white;">
+        <button id="mp-account-action" type="button"
+          style="width:100%;margin-top:10px;padding:11px;border:0;border-radius:8px;background:#22c55e;color:white;font-weight:900;">LOGIN</button>
+        <div id="mp-account-status" style="min-height:16px;margin-top:8px;color:#f87171;font-size:12px;text-align:center;"></div>
+      </div>
+
+      <div id="mp-connection-status" style="display:none;margin-top:12px;text-align:center;color:#94a3b8;font-size:12px;">Connecting...</div>
+    </div>
+  `;
+
+  document.body.appendChild(mpOverlay);
+
+  const mpUsernameInput=$('mp-username');
+  const mpPasswordInput=$('mp-password');
+  const mpAccountStatus=$('mp-account-status');
+  const mpAccountAction=$('mp-account-action');
+  const mpConnectionStatus=$('mp-connection-status');
+
+  let mpAccountMode='login';
+
+  function mpCleanName(value){
+    return String(value||'Player')
+      .replace(/[^a-zA-Z0-9_-]/g,'_')
+      .slice(0,16)
+      .replace(/^_+|_+$/g,'')||'Player';
+  }
+
+  function mpSetAccountMode(mode){
+    mpAccountMode=mode;
+    mpAccountAction.textContent=mode==='login'?'LOGIN':'CREATE ACCOUNT';
+    mpPasswordInput.autocomplete=mode==='login'?'current-password':'new-password';
+    mpAccountStatus.textContent='';
+    $('mp-login-tab').style.borderColor=mode==='login'?'#38bdf8':'#475569';
+    $('mp-register-tab').style.borderColor=mode==='register'?'#38bdf8':'#475569';
+  }
+
+  async function mpPBKDF2(password,saltB64){
+    const salt=Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0));
+    const base=await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const bits=await crypto.subtle.deriveBits({
+      name:'PBKDF2',
+      salt,
+      iterations:100000,
+      hash:'SHA-256'
+    },base,256);
+    return btoa(String.fromCharCode(...new Uint8Array(bits)));
+  }
+
+  async function mpAPIGetPool(name){
+    const response=await fetch(`${MP_SERVER}/api/pool/${encodeURIComponent(name)}`,{
+      headers:{'X-API-Key':MP_API_KEY}
+    });
+    return response.json();
+  }
+
+  async function mpAPISavePool(name,payload){
+    const response=await fetch(`${MP_SERVER}/api/save`,{
+      method:'POST',
+      headers:{
+        'Content-Type':'application/json',
+        'X-API-Key':MP_API_KEY
+      },
+      body:JSON.stringify({collection_name:name,...payload})
+    });
+    return response.json();
+  }
+
+  async function mpAPIPatchPool(name,updates){
+    const response=await fetch(`${MP_SERVER}/api/save`,{
+      method:'PATCH',
+      headers:{
+        'Content-Type':'application/json',
+        'X-API-Key':MP_API_KEY
+      },
+      body:JSON.stringify({collection_name:name,...updates})
+    });
+    return response.json();
+  }
+
+  function mpStartGame(){
+    if(mpBooted)return;
+    mpBooted=true;
+    window.world3dMode = mpMode;
+    mpOverlay.style.display='none';
+    startGame();
+  }
+
+  $('mp-single').addEventListener('click',()=>{
+    mpMode='single';
+    mpUsername='Player';
+    mpStartGame();
+  });
+
+  $('mp-server').addEventListener('click',()=>{
+    mpMode='server';
+    $('mp-mode-buttons').style.display='none';
+    $('mp-account-box').style.display='block';
+    $('mp-subtitle').textContent='Server • maximum 10 players';
+  });
+
+  $('mp-login-tab').addEventListener('click',()=>mpSetAccountMode('login'));
+  $('mp-register-tab').addEventListener('click',()=>mpSetAccountMode('register'));
+  mpSetAccountMode('login');
+
+  mpAccountAction.addEventListener('click',async()=>{
+    const username=mpCleanName(mpUsernameInput.value);
+    const password=mpPasswordInput.value;
+
+    if(username.length<3){
+      mpAccountStatus.textContent='Username must be at least 3 characters.';
+      return;
+    }
+    if(password.length<4){
+      mpAccountStatus.textContent='Password must be at least 4 characters.';
+      return;
+    }
+
+    mpAccountAction.disabled=true;
+    mpAccountStatus.textContent=mpAccountMode==='login'?'Logging in...':'Creating account...';
+
+    try{
+      const poolName=`User_${username}`;
+      const existing=await mpAPIGetPool(poolName);
+
+      if(mpAccountMode==='register'){
+        if(existing && existing.data){
+          mpAccountStatus.textContent='That username already exists.';
+          mpAccountAction.disabled=false;
+          return;
+        }
+
+        const saltB64=btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+        const passwordHash=await mpPBKDF2(password,saltB64);
+
+        await mpAPISavePool(poolName,{
+          username,
+          passwordSalt:saltB64,
+          passwordHash,
+          role:username==='Owner_Matty'?'owner':'player',
+          createdAt:Date.now()
+        });
+      }else{
+        if(!existing || existing.error || !existing.data){
+          mpAccountStatus.textContent='Account not found.';
+          mpAccountAction.disabled=false;
+          return;
+        }
+
+        const candidate=await mpPBKDF2(password,existing.data.passwordSalt||'');
+        if(candidate!==existing.data.passwordHash){
+          mpAccountStatus.textContent='Incorrect password.';
+          mpAccountAction.disabled=false;
+          return;
+        }
+      }
+
+      mpUsername=username;
+      mpConnectionStatus.style.display='block';
+      mpConnectionStatus.textContent='Connected to server';
+      mpAccountStatus.textContent='';
+      mpStartGame();
+    }catch(error){
+      mpAccountStatus.textContent='Server/account error.';
+      mpAccountAction.disabled=false;
+    }
+  });
+
+  function mpRegisterActivity(){
+    mpLastActivity=Date.now();
+    if(mpIdle){
+      mpIdle=false;
+      mpConnectionStatus.style.display='block';
+      mpConnectionStatus.textContent='Connected to server';
+      mpStartMPHeartbeat();
+    }
+
+    clearTimeout(mpIdleTimer);
+    mpIdleTimer=setTimeout(()=>{
+      mpIdle=true;
+      mpConnectionStatus.textContent='Idle — 5 minute timeout';
+      mpStopMPHeartbeat();
+    },MP_IDLE_MS);
+  }
+
+  ['keydown','mousemove','mousedown','touchstart','wheel'].forEach(type=>{
+    window.addEventListener(type,mpRegisterActivity,{passive:true});
+  });
+
+  function mpMakeRemotePlayer(){
+    const group=new THREE.Group();
+
+    const pants=new THREE.MeshStandardMaterial({color:0x1e293b});
+    const shirt=new THREE.MeshStandardMaterial({color:0x0284c7});
+    const skin=new THREE.MeshStandardMaterial({color:0xf1c27d});
+    const shoe=new THREE.MeshStandardMaterial({color:0x0f172a});
+
+    const torso=new THREE.Mesh(
+      new THREE.CylinderGeometry(.19,.16,.75,10),
+      shirt
+    );
+    torso.position.y=.98;
+    torso.castShadow=true;
+
+    const head=new THREE.Mesh(
+      new THREE.SphereGeometry(.14,12,10),
+      skin
+    );
+    head.position.y=1.55;
+    head.castShadow=true;
+
+    const leftLeg=new THREE.Group();
+    const rightLeg=new THREE.Group();
+    leftLeg.position.set(-.11,.62,0);
+    rightLeg.position.set(.11,.62,0);
+
+    leftLeg.add(new THREE.Mesh(
+      new THREE.CylinderGeometry(.07,.055,.55,8),
+      pants
+    ));
+    rightLeg.add(new THREE.Mesh(
+      new THREE.CylinderGeometry(.07,.055,.55,8),
+      pants
+    ));
+
+    leftLeg.children[0].position.y=-.28;
+    rightLeg.children[0].position.y=-.28;
+
+    const leftArm=new THREE.Group();
+    const rightArm=new THREE.Group();
+    leftArm.position.set(-.25,1.25,0);
+    rightArm.position.set(.25,1.25,0);
+
+    leftArm.add(new THREE.Mesh(
+      new THREE.CylinderGeometry(.045,.038,.55,8),
+      shirt
+    ));
+    rightArm.add(new THREE.Mesh(
+      new THREE.CylinderGeometry(.045,.038,.55,8),
+      shirt
+    ));
+
+    leftArm.children[0].position.y=-.28;
+    rightArm.children[0].position.y=-.28;
+
+    group.add(torso,head,leftLeg,rightLeg,leftArm,rightArm);
+    group.userData.parts={leftLeg,rightLeg,leftArm,rightArm};
+    scene.add(group);
+
+    const canvas=document.createElement('canvas');
+    canvas.width=256;
+    canvas.height=64;
+    const context=canvas.getContext('2d');
+    context.clearRect(0,0,256,64);
+
+    const texture=new THREE.CanvasTexture(canvas);
+    texture.minFilter=THREE.LinearFilter;
+
+    const labelMaterial=new THREE.SpriteMaterial({
+      map:texture,
+      transparent:true,
+      depthTest:false,
+      depthWrite:false
+    });
+
+    const label=new THREE.Sprite(labelMaterial);
+    label.scale.set(1.6,.4,1);
+    label.position.y=2.05;
+    group.add(label);
+
+    group.userData.label=label;
+    group.userData.canvas=canvas;
+    group.userData.context=context;
+    group.userData.texture=texture;
+    return group;
+  }
+
+  function mpUpdateNameplate(remote,name){
+    const canvas=remote.userData.canvas;
+    const context=remote.userData.context;
+    context.clearRect(0,0,canvas.width,canvas.height);
+    context.fillStyle='rgba(2,6,23,.88)';
+    context.beginPath();
+    context.roundRect
+      ? context.roundRect(8,8,240,48,10)
+      : context.rect(8,8,240,48);
+    context.fill();
+
+    context.fillStyle='#ffffff';
+    context.font='bold 24px system-ui';
+    context.textAlign='center';
+    context.textBaseline='middle';
+    context.fillText(name,128,32);
+
+    remote.userData.texture.needsUpdate=true;
+  }
+
+  async function mpSendHeartbeat(){
+    if(mpMode!=='server'||mpIdle||document.hidden)return;
+
+    const held=getHeldItem()?.type||'';
+
+    try{
+      const response=await fetch(`${MP_SERVER}/mp/sync`,{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          id:mpPlayerId,
+          room:mpRoom,
+          name:mpUsername,
+          x:player.position.x,
+          y:player.position.y,
+          z:player.position.z,
+          yaw:player.yaw,
+          pitch:player.pitch,
+          run:horizSpeedIsRunning(),
+          crouch:player.isCrouching,
+          ground:player.isGrounded,
+          held
+        })
+      });
+
+      if(!response.ok)return;
+      const data=await response.json();
+      mpRoom=data.room||mpRoom;
+
+      const seen=new Set();
+
+      (data.players||[]).forEach(peer=>{
+        seen.add(peer.id);
+
+        let remote=remotePlayers.get(peer.id);
+        if(!remote){
+          remote=mpMakeRemotePlayer();
+          remotePlayers.set(peer.id,remote);
+        }
+
+        remote.userData.targetX=peer.x;
+        remote.userData.targetZ=peer.z;
+        remote.userData.targetY=peer.ground
+          ? (peer.crouch?0:.92)
+          : peer.y-1.66;
+        remote.userData.targetYaw=peer.yaw||0;
+        remote.userData.running=peer.run===true;
+        remote.userData.crouching=peer.crouch===true;
+        remote.userData.grounded=peer.ground!==false;
+
+        mpUpdateNameplate(remote,peer.name||'Player');
+      });
+
+      remotePlayers.forEach((remote,id)=>{
+        if(!seen.has(id)){
+          scene.remove(remote);
+          remotePlayers.delete(id);
+        }
+      });
+    }catch(error){}
+  }
+
+  function horizSpeedIsRunning(){
+    return typeof isRunning==='boolean'?isRunning:false;
+  }
+
+  function mpStartMPHeartbeat(){
+    if(mpMode!=='server'||mpHeartbeat)return;
+    mpSendHeartbeat();
+    mpHeartbeat=setInterval(mpSendHeartbeat,MP_HEARTBEAT_MS);
+  }
+
+  function mpStopMPHeartbeat(){
+    if(mpHeartbeat){
+      clearInterval(mpHeartbeat);
+      mpHeartbeat=null;
+    }
+  }
+
+  function mpRemoteAnimationLoop(){
+    remotePlayers.forEach(remote=>{
+      if(remote.userData.targetX===undefined)return;
+
+      remote.position.x+=
+        (remote.userData.targetX-remote.position.x)*.18;
+      remote.position.z+=
+        (remote.userData.targetZ-remote.position.z)*.18;
+      remote.position.y+=
+        (remote.userData.targetY-remote.position.y)*.18;
+
+      remote.rotation.y=remote.userData.targetYaw;
+
+      const parts=remote.userData.parts;
+      const t=performance.now()/190;
+      const moving=remote.userData.running||remote.userData.crouching;
+
+      if(moving){
+        const wave=Math.sin(t)*(remote.userData.running?.75:.35);
+        parts.leftLeg.rotation.x=wave;
+        parts.rightLeg.rotation.x=-wave;
+        parts.leftArm.rotation.x=-wave*.5;
+        parts.rightArm.rotation.x=wave*.5;
+      }else{
+        parts.leftLeg.rotation.x*=.82;
+        parts.rightLeg.rotation.x*=.82;
+        parts.leftArm.rotation.x*=.82;
+        parts.rightArm.rotation.x*=.82;
+      }
+
+      if(remote.userData.crouching){
+        remote.position.y=Math.min(remote.position.y,.56);
+      }
+    });
+
+    requestAnimationFrame(mpRemoteAnimationLoop);
+  }
+
+  mpRemoteAnimationLoop();
+
+  // Shared chat pool
+  const mpChat=document.createElement('div');
+  Object.assign(mpChat.style,{
+    display:'none',
+    position:'fixed',
+    left:'12px',
+    bottom:'12px',
+    width:'min(330px,calc(100vw - 24px))',
+    zIndex:'700',
+    border:'1px solid rgba(56,189,248,.45)',
+    borderRadius:'10px',
+    background:'rgba(2,6,23,.78)',
+    color:'#e2e8f0',
+    font:'12px system-ui'
+  });
+
+  mpChat.innerHTML=`
+    <div id="mp-chat-output" style="height:100px;overflow-y:auto;padding:8px;white-space:pre-wrap;"></div>
+    <input id="mp-chat-input" maxlength="140" placeholder="Chat..."
+      style="box-sizing:border-box;width:100%;border:0;border-top:1px solid #334155;background:#0f172a;color:white;padding:8px;font:12px system-ui;">
+  `;
+
+  document.body.appendChild(mpChat);
+
+  const mpChatOutput=$('mp-chat-output');
+  const mpChatInput=$('mp-chat-input');
+
+  async function mpGetChat(){
+    if(mpMode!=='server')return;
+    try{
+      const result=await mpAPIGetPool(MP_CHAT_POOL);
+      const messages=result?.data?.messages||[];
+      mpChatOutput.textContent=messages
+        .slice(-30)
+        .map(message=>`<${message.name}> ${message.text}`)
+        .join('\n');
+      mpChatOutput.scrollTop=mpChatOutput.scrollHeight;
+    }catch(error){}
+  }
+
+  async function mpSendChat(text){
+    if(!text.trim())return;
+
+    try{
+      const result=await mpAPIGetPool(MP_CHAT_POOL);
+      const messages=result?.data?.messages||[];
+      messages.push({
+        name:mpUsername,
+        text:text.trim().slice(0,140),
+        time:Date.now()
+      });
+
+      await mpAPIPatchPool(MP_CHAT_POOL,{messages:messages.slice(-100)});
+      mpChatInput.value='';
+      mpGetChat();
+    }catch(error){}
+  }
+
+  mpChatInput.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){
+      event.prevent;
+
+      mpSendChat(mpChatInput.value);
+    }
+  });
+
+  mpChatInput.addEventListener('focus',()=>mpRegisterActivity());
+
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      mpStopMPHeartbeat();
+    }else{
+      mpRegisterActivity();
+    }
+  });
+
+  window.addEventListener('pagehide',()=>{
+    mpStopMPHeartbeat();
+  });
+
+  function mpEnableServerFeatures(){
+    mpChat.style.display='block';
+    mpStartMPHeartbeat();
+    mpRegisterActivity();
+    mpChatHeartbeat=setInterval(mpGetChat,2000);
+  }
+
+  const mpOriginalStartGame=startGame;
+  startGame=function(){
+    mpMode=mpMode||'single';
+    mpUsername=mpUsername||'Player';
+
+    if(mpMode==='server'){
+      mpEnableServerFeatures();
+    }
+
+    mpOriginalStartGame();
+  };
+})();
+// Single-player-only debug command panel. Toggle with Ctrl+/
+(function installSingleplayerCommands(){
+  let timeSpeed=1;
+
+  const originalDayNightUpdate=updateDayNightCycle;
   updateDayNightCycle=function(dt){
-    originalUpdateDayNightCycle(dt*debugTimeSpeed);
+    originalDayNightUpdate(dt*timeSpeed);
   };
 
   const panel=document.createElement('div');
@@ -422,7 +1003,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     position:'fixed',
     top:'12px',
     right:'12px',
-    width:'min(380px,calc(100vw - 24px))',
+    width:'min(370px,calc(100vw - 24px))',
     padding:'10px',
     border:'1px solid #38bdf8',
     borderRadius:'8px',
@@ -433,13 +1014,13 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     boxShadow:'0 6px 24px rgba(0,0,0,.5)'
   });
 
-  const heading=document.createElement('div');
-  heading.textContent='Debug Console — Ctrl+/ to close';
-  heading.style.cssText='color:#7dd3fc;margin-bottom:8px;font-weight:bold';
+  const title=document.createElement('div');
+  title.textContent='Singleplayer Commands — Ctrl+/ to close';
+  title.style.cssText='color:#7dd3fc;margin-bottom:8px;font-weight:bold';
 
   const output=document.createElement('div');
   Object.assign(output.style,{
-    height:'140px',
+    height:'130px',
     overflowY:'auto',
     whiteSpace:'pre-wrap',
     marginBottom:'8px'
@@ -461,7 +1042,7 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     font:'12px monospace'
   });
 
-  panel.append(heading,output,input);
+  panel.append(title,output,input);
   document.body.appendChild(panel);
 
   const log=text=>{
@@ -469,237 +1050,104 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
     output.scrollTop=output.scrollHeight;
   };
 
-  const number=text=>{
+  const parseNumber=text=>{
     if(text===undefined)return null;
     const value=Number(text);
     return Number.isFinite(value)?value:null;
   };
 
-  function skipTime(seconds){
-    if(seconds<0){
-      log('Timeskip must be zero or more.');
-      return;
-    }
-
-    const total=cycleElapsed+seconds;
-    const skippedDays=Math.floor(total/TOTAL_CYCLE);
-    cycleElapsed=total%TOTAL_CYCLE;
-
-    for(let i=0;i<skippedDays;i++){
-      currentDayNumber++;
-      sevenDayForecast.shift();
-
-      const weather=genWeather();
-      const high=weather==='Clear'?75:63;
-      sevenDayForecast.push({
-        weather,
-        high,
-        low:high-16
-      });
-    }
-
-    currentWeather=sevenDayForecast[0].weather;
-    weatherTimer=0;
-
-    if(typeof setRainVisible==='function'){
-      setRainVisible(currentWeather!=='Clear');
-    }
-
-    lastDisplayedSecond=-1;
-    lastPhaseName='';
-    renderWeatherUI();
-    log(`Skipped ${seconds} game seconds.`);
-  }
-
   function runCommand(raw){
     const parts=raw.trim().replace(/^;/,'').trim().split(/\s+/);
     const command=(parts[0]||'').toLowerCase();
     const arg=(parts[1]||'').toLowerCase();
-    const amount=number(parts[1]);
+    const amount=parseNumber(parts[1]);
 
-    switch(command){
-      case 'help':
-        log([
-          ';timespeed <multiplier>',
-          ';timeskip <game-seconds>',
-          ';trigger lightning|transformer|car',
-          ';smite',
-          ';break',
-          ';money add|remove|set <amount>',
-          ';die',
-          ';heal <amount>',
-          ';damage <amount>',
-          ';weather clear|rain|thunder',
-          ';badge list',
-          ';badge add <badge-id>',
-          ';badge remove <badge-id>'
-        ].join('\n'));
-        break;
-
-      case 'timespeed':
-        if(amount===null||amount<0){
-          log('Usage: ;timespeed <non-negative multiplier>');
+    try{
+      switch(command){
+        case 'help':
+          log([
+            ';timespeed <multiplier>',
+            ';smite',
+            ';heal <amount>',
+            ';damage <amount>',
+            ';die',
+            ';weather clear|rain|thunder'
+          ].join('\n'));
           break;
-        }
-        debugTimeSpeed=amount;
-        log(`Time speed set to ${debugTimeSpeed}x.`);
-        break;
 
-      case 'timeskip':
-        if(amount===null){
-          log('Usage: ;timeskip <game-seconds>');
+        case 'timespeed':
+          if(amount===null||amount<0){
+            log('Usage: ;timespeed <non-negative multiplier>');
+            break;
+          }
+          timeSpeed=amount;
+          log(`Day/night speed set to ${timeSpeed}x.`);
           break;
-        }
-        skipTime(amount);
-        break;
 
-      case 'trigger':
-        if(arg==='lightning'){
-          triggerLightningStrike(false);
-        }else if(arg==='transformer'){
-          triggerTransformerStrike();
-        }else if(arg==='car'){
-          triggerCarEvent();
-        }else{
-          log('Usage: ;trigger lightning|transformer|car');
+        case 'smite':
+          triggerLightningStrike(true);
+          log('Triggered a player-targeted lightning strike.');
           break;
-        }
-        log(`Triggered ${arg}.`);
-        break;
 
-      case 'smite':
-        triggerLightningStrike(true);
-        log('Triggered a player-targeted lightning strike.');
-        break;
-
-      case 'break':
-        triggerTransformerStrike();
-        log('Triggered transformer damage.');
-        break;
-
-      case 'money':{
-        const money=number(parts[2]);
-
-        if(!['add','remove','set'].includes(arg)||money===null||money<0){
-          log('Usage: ;money add|remove|set <amount>');
+        case 'heal':
+          if(amount===null||amount<0){
+            log('Usage: ;heal <amount>');
+            break;
+          }
+          player.health=Math.min(player.maxHealth,player.health+amount);
+          player.bleeding=false;
+          player.bleedRemaining=0;
+          player.bleedCause=null;
+          log(`Health: ${player.health.toFixed(1)}.`);
           break;
-        }
 
-        if(arg==='add'){
-          addWalletTransaction(money,'Debug console');
-        }else if(arg==='remove'){
-          addWalletTransaction(-money,'Debug console');
-        }else{
-          player.balance=Math.round(money*100)/100;
-          renderWalletUI();
-          if(vendingOpen)renderVendingUI();
-        }
+        case 'damage':
+          if(amount===null||amount<0){
+            log('Usage: ;damage <amount>');
+            break;
+          }
+          player.health=Math.max(0,player.health-amount);
+          player.damageFlash=1;
+          if(player.health<=0)triggerPlayerDeath();
+          log(`Health: ${player.health.toFixed(1)}.`);
+          break;
 
-        log(`Balance: $${player.balance.toFixed(2)}`);
-        break;
+        case 'die':
+          triggerPlayerDeath();
+          log('Triggered player death.');
+          break;
+
+        case 'weather':
+          if(!['clear','rain','thunder'].includes(arg)){
+            log('Usage: ;weather clear|rain|thunder');
+            break;
+          }
+
+          currentWeather=arg==='clear'?'Clear':
+                        arg==='rain'?'Rain':'Thunder';
+
+          if(sevenDayForecast[0]){
+            sevenDayForecast[0].weather=currentWeather;
+          }
+
+          weatherTimer=0;
+          if(typeof setRainVisible==='function'){
+            setRainVisible(currentWeather!=='Clear');
+          }
+          renderWeatherUI();
+          log(`Weather set to ${currentWeather}.`);
+          break;
+
+        default:
+          log(`Unknown command: ${raw}. Type ;help.`);
       }
-
-      case 'die':
-        triggerPlayerDeath();
-        log('Triggered player death.');
-        break;
-
-      case 'heal':
-        if(amount===null||amount<0){
-          log('Usage: ;heal <amount>');
-          break;
-        }
-        player.health=Math.min(player.maxHealth,player.health+amount);
-        log(`Health: ${player.health.toFixed(1)}`);
-        break;
-
-      case 'damage':
-        if(amount===null||amount<0){
-          log('Usage: ;damage <amount>');
-          break;
-        }
-        player.health=Math.max(0,player.health-amount);
-        player.damageFlash=1;
-        if(player.health<=0)triggerPlayerDeath();
-        log(`Health: ${player.health.toFixed(1)}`);
-        break;
-
-      case 'weather':
-        if(!['clear','rain','thunder'].includes(arg)){
-          log('Usage: ;weather clear|rain|thunder');
-          break;
-        }
-
-        currentWeather=arg==='clear'?'Clear':
-                        arg==='rain'?'Rain':
-                        'Thunder';
-
-        if(sevenDayForecast[0]){
-          sevenDayForecast[0].weather=currentWeather;
-        }
-
-        weatherTimer=0;
-        if(typeof setRainVisible==='function'){
-          setRainVisible(currentWeather!=='Clear');
-        }
-
-        renderWeatherUI();
-        log(`Weather set to ${currentWeather}.`);
-        break;
-
-      case 'badge':{
-        const action=(parts[1]||'').toLowerCase();
-        const badgeId=(parts[2]||'').toLowerCase();
-
-        if(action==='list'){
-          const unlocked=BADGE_DEFS
-            .filter(badge=>unlockedBadges[badge.id])
-            .map(badge=>badge.id);
-
-          log(`Unlocked: ${unlocked.length?unlocked.join(', '):'none'}`);
-          log(`Available: ${BADGE_DEFS.map(badge=>badge.id).join(', ')}`);
-          break;
-        }
-
-        if(!['add','remove'].includes(action)||!badgeId){
-          log('Usage: ;badge list');
-          log('       ;badge add <badge-id>');
-          log('       ;badge remove <badge-id>');
-          break;
-        }
-
-        const badge=BADGE_DEFS.find(item=>item.id===badgeId);
-        if(!badge){
-          log(`Unknown badge ID: ${badgeId}`);
-          log(`Available IDs: ${BADGE_DEFS.map(item=>item.id).join(', ')}`);
-          break;
-        }
-
-        if(action==='add'){
-          unlockedBadges[badgeId]=true;
-          log(`Added badge: ${badge.name}`);
-        }else{
-          delete unlockedBadges[badgeId];
-          log(`Removed badge: ${badge.name}`);
-        }
-
-        try{
-          localStorage.setItem(
-            BADGES_STORAGE_KEY,
-            JSON.stringify(unlockedBadges)
-          );
-        }catch(error){}
-
-        renderBadgesUI();
-        break;
-      }
-
-      default:
-        log(`Unknown command: ${raw}. Type ;help.`);
+    }catch(error){
+      log(`Command failed: ${error.message}`);
     }
   }
 
   input.addEventListener('keydown',event=>{
+    event.stopPropagation();
     if(event.key==='Enter'){
       event.preventDefault();
       runCommand(input.value);
@@ -708,26 +1156,29 @@ if(pendingPhotoCapture||shouldUpdateViewfinder){const cfg=syncCameraCanvasSize()
   });
 
   window.addEventListener('keydown',event=>{
-    if(event.ctrlKey&&(event.code==='Slash'||event.key==='/')){
+    const isToggle=event.ctrlKey&&
+      (event.code==='Slash'||event.key==='/');
+
+    if(isToggle){
+      // Do not open the debug panel during a server session.
+      if(window.world3dMode!=='single')return;
+
       event.preventDefault();
       event.stopImmediatePropagation();
 
       const opening=panel.style.display==='none';
       panel.style.display=opening?'block':'none';
-
-      if(opening){
-        Object.keys(keys).forEach(code=>keys[code]=false);
-        input.focus();
-      }
+      if(opening)input.focus();
       return;
     }
 
+    // Suppress game controls while the single-player console is open.
     if(panel.style.display!=='none'&&event.target!==input){
       event.stopImmediatePropagation();
     }
   },true);
 
-  log('Ready. Type ;help for commands.');
+  log('Ready. Type ;help. Available only in Singleplayer.');
 })();
 function startGame(){initDefaultInventory();renderWeatherUI();renderWalletUI();renderBadgesUI();renderPhotosUI();applyPhoneSettingsUI();if(typeof updateClouds==='function')updateClouds(0,1);animate();}
 document.readyState==='complete'?startGame():window.addEventListener('load',startGame);
