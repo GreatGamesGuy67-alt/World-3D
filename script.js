@@ -311,10 +311,10 @@ function activateHeldItem(){const held=getHeldItem();if(!held)return;({flashligh
 slots.forEach((el,idx)=>{const busy=()=>carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead;el.addEventListener('mousedown',e=>{if(e.button===0&&!busy()){e.stopPropagation();beginHotbarDrag(idx,e.clientX,e.clientY);}});el.addEventListener('touchstart',e=>{if(!busy()&&e.touches.length)beginHotbarDrag(idx,e.touches[0].clientX,e.touches[0].clientY);},{passive:true});el.addEventListener('click',()=>{if(suppressSlotClick){suppressSlotClick=false;return;}if(!busy())selectedSlot===idx?activateHeldItem():selectHotbarSlot(idx);});});
 window.openApp=n=>{if(dom.phoneHome)dom.phoneHome.style.display='none';document.querySelectorAll('.app-view').forEach(v=>v.style.display='none');if($(`app-${n}`))$(`app-${n}`).style.display='flex';if(n==='wallet')renderWalletUI();if(n==='badges')renderBadgesUI();if(n==='photos'){closePhotoViewer();renderPhotosUI();}if(n==='settings'||n==='camera')applyPhoneSettingsUI();};
 window.goHome=()=>{document.querySelectorAll('.app-view').forEach(v=>v.style.display='none');if(dom.phoneHome)dom.phoneHome.style.display='grid';};
-const player={position:new THREE.Vector3(-8,1.66,0),velocity:new THREE.Vector3(),yaw:0,pitch:0,radius:.38,standingHeight:1.66,crouchHeight:.98,currentHeight:1.66,groundY:0,isGrounded:true,isCrouching:false,health:100,maxHealth:100,stamina:100,maxStamina:100,hunger:100,maxHunger:100,thirst:100,maxThirst:100,staminaRegenDelay:0,bleeding:false,bleedRemaining:0,bleedTotal:45,bleedCause:null,kidneyRemoved:false,isDead:false,activeBandaidTimer:0,damageFlash:0,balance:20,isSitting: false,};
+const player={position:new THREE.Vector3(-8,1.66,0),velocity:new THREE.Vector3(),yaw:0,pitch:0,radius:.38,standingHeight:1.66,crouchHeight:.98,currentHeight:1.66,groundY:0,isGrounded:true,isCrouching:false,health:100,maxHealth:100,stamina:100,maxStamina:100,hunger:100,maxHunger:100,thirst:100,maxThirst:100,staminaRegenDelay:0,bleeding:false,bleedRemaining:0,bleedTotal:45,bleedCause:null,kidneyRemoved:false,isDead:false,activeBandaidTimer:0,damageFlash:0,balance:20,isSitting:false};
 function triggerPlayerDeath(cause=null){if(player.isDead)return;if(cause==='depression')unlockBadge('depression');else if(player.kidneyRemoved)unlockBadge('botched_operation');else if(cause==='car'||player.bleedCause==='car')unlockBadge('crashed');Object.assign(player,{health:0,isDead:true,bleeding:false,bleedCause:null,activeBandaidTimer:0});directStrikeState.pending=false;ozoneWarningEl.style.display='none';closeVendingModal();if(dom.interactPrompt)dom.interactPrompt.style.display='none';if(dom.bleedWarning)dom.bleedWarning.style.display='none';if(dom.redVignette)dom.redVignette.style.opacity='.85';if(dom.eyelidTop&&dom.eyelidBottom)dom.eyelidTop.style.height=dom.eyelidBottom.style.height='50vh';if(dom.deathScreen)dom.deathScreen.style.display='flex';}
 const rebirthAnim={active:false,timer:0,duration:2.3,burstSpawned:false,camPos:new THREE.Vector3(),camLook:new THREE.Vector3()};
-window.rebirthPlayer=()=>{Object.assign(player,{health:100,stamina:100,hunger:100,thirst:100,staminaRegenDelay:0,bleeding:false,bleedRemaining:0,bleedTotal:45,bleedCause:null,kidneyRemoved:false,isDead:false,activeBandaidTimer:0,damageFlash:0,isCrouching:false,yaw:Math.PI,pitch:0});player.position.set(_gravePos.x,1.66,_gravePos.z+.15);player.velocity.set(0,0,0);initDefaultInventory();selectHotbarSlot(0);closeVendingModal();if(dom.bleedWarning)dom.bleedWarning.style.display='none';if(dom.deathScreen)dom.deathScreen.style.display='none';if(dom.redVignette)dom.redVignette.style.opacity='0';endCarEvent();lightningAnim.active=false;Object.assign(rebirthAnim,{active:true,timer:0,burstSpawned:false});setLayerRec(rig.pelvis,0);setLayerRec(rig.headGroup,0);rig.headGroup.visible=true;};
+window.rebirthPlayer=()=>{Object.assign(player,{isSitting:false,health:100,stamina:100,hunger:100,thirst:100,staminaRegenDelay:0,bleeding:false,bleedRemaining:0,bleedTotal:45,bleedCause:null,kidneyRemoved:false,isDead:false,activeBandaidTimer:0,damageFlash:0,isCrouching:false,yaw:Math.PI,pitch:0});player.position.set(_gravePos.x,1.66,_gravePos.z+.15);player.velocity.set(0,0,0);initDefaultInventory();selectHotbarSlot(0);closeVendingModal();if(dom.bleedWarning)dom.bleedWarning.style.display='none';if(dom.deathScreen)dom.deathScreen.style.display='none';if(dom.redVignette)dom.redVignette.style.opacity='0';endCarEvent();lightningAnim.active=false;Object.assign(rebirthAnim,{active:true,timer:0,burstSpawned:false});setLayerRec(rig.pelvis,0);setLayerRec(rig.headGroup,0);rig.headGroup.visible=true;};
 function updateRebirthAnimation(dt){if(!rebirthAnim.active)return;rebirthAnim.timer+=dt;const t=rebirthAnim.timer,openF=Math.max(0,1-t/.65);if(dom.eyelidTop&&dom.eyelidBottom)dom.eyelidTop.style.height=dom.eyelidBottom.style.height=`${openF*50}vh`;rebirthAnim.camPos.set(_gravePos.x-3.6,2.35,_gravePos.z+3.8);rebirthAnim.camLook.set(_gravePos.x,.95,_gravePos.z-.1);camera.position.lerp(rebirthAnim.camPos,Math.min(1,10*dt));camera.lookAt(rebirthAnim.camLook);if(t>=1.35){if(!rebirthAnim.burstSpawned){rebirthAnim.burstSpawned=true;if(typeof spawnDirtBurst==='function')spawnDirtBurst();}player.position.z=THREE.MathUtils.lerp(_gravePos.z+.15,_gravePos.z+1.55,Math.min(1,(t-1.35)/.95));}if(t>=rebirthAnim.duration){rebirthAnim.active=false;if(dom.eyelidTop&&dom.eyelidBottom)dom.eyelidTop.style.height=dom.eyelidBottom.style.height='0vh';rig.headGroup.visible=false;setLayerRec(rig.headGroup,1);lastBodyLayer=-1;lastHeadVisible=false;}}
 const carEvent={active:false,phase:'none',progress:22,carZ:-45,laneX:0,dodgeSide:1,dodgeStartX:0,dodgeTargetX:6,animTimer:0,cooldown:0,camPos:new THREE.Vector3(),camLook:new THREE.Vector3()},isOnCrosswalk=z=>_crosswalkZ.some(cz=>Math.abs(z-cz)<=_crosswalkHalfDepth);
 function triggerCarEvent(){const side=player.position.x>=0?1:-1;Object.assign(carEvent,{active:true,phase:'qte',progress:24,laneX:player.position.x,carZ:player.position.z-46,dodgeSide:side,dodgeStartX:player.position.x,dodgeTargetX:side*6,animTimer:0});if(typeof spawnCarOnRoad==='function')spawnCarOnRoad(carEvent.laneX,carEvent.carZ);if(phoneOpen)togglePhone(false);closeVendingModal();player.isCrouching=false;setLayerRec(rig.pelvis,0);setLayerRec(rig.headGroup,0);rig.headGroup.visible=true;if(dom.qteOverlay)dom.qteOverlay.style.display='flex';if(dom.qteProgressFill)dom.qteProgressFill.style.width='24%';}
@@ -331,7 +331,7 @@ function updateVitalsAndProps(dt){
 if(!player.isDead&&!rebirthAnim.active){player.hunger=Math.max(0,player.hunger-.12*dt);player.thirst=Math.max(0,player.thirst-.18*dt);if((player.hunger<=0||player.thirst<=0)&&(player.health=Math.max(0,player.health-1.2*dt))<=0)return triggerPlayerDeath('starvation');}
 if(player.activeBandaidTimer>0&&!player.isDead&&(player.activeBandaidTimer-=dt)<=0){player.activeBandaidTimer=0;if(typeof spawnDroppedBandaid==='function')spawnDroppedBandaid(player.position.x,player.position.z);if(!player.bleeding)player.health=Math.min(player.maxHealth,player.health+5);}
 let prompt=null;const distSqTo=(x,z)=>{const dx=player.position.x-x,dz=player.position.z-z;return dx*dx+dz*dz;};
-if(!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){
+if(!player.isSitting&&!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){
 if(maintSystem.workerGroup.visible&&maintSystem.offeredMoney&&!maintSystem.tipCollected&&distSqTo(maintSystem.workerGroup.position.x,maintSystem.workerGroup.position.z)<11.56)prompt='Press [E] to Accept $1.00 Tip from Utility Worker';
 else if(distSqTo(_vendingPos.x,_vendingPos.z)<5.76)prompt='Press [E] to Use Vending Machine';
 else if((player.bleeding||player.health<=15)&&distSqTo(_gravePos.x,_gravePos.z)<6.76)prompt='Press [E] to End Yourself Early';
@@ -364,22 +364,22 @@ if(carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead)retu
 if(maintSystem.workerGroup.visible&&maintSystem.offeredMoney&&!maintSystem.tipCollected&&distTo(maintSystem.workerGroup.position.x,maintSystem.workerGroup.position.z)<3.4){maintSystem.tipCollected=true;addWalletTransaction(1,'Utility worker tip');showStatusToast('👷 Utility worker handed you $1.00!','#facc15');playPhoneTone(987,.1,'triangle',.16);return;}
 if(distTo(_vendingPos.x,_vendingPos.z)<2.4)return openVendingModal();if((player.bleeding||player.health<=15)&&distTo(_gravePos.x,_gravePos.z)<2.6)return triggerPlayerDeath('depression');
 if(typeof usedBandaids!=='undefined'){for(let i=usedBandaids.length-1;i>=0;i--){if(distTo(usedBandaids[i].position.x,usedBandaids[i].position.z)<1.9){const slotIdx=addItemToInventory('trash',1);if(slotIdx!==false){scene.remove(usedBandaids[i]);usedBandaids.splice(i,1);selectHotbarSlot(slotIdx);}return;}}}
-function isNearBusStopBench() {
-    if (typeof BUS_STOP_POS === 'undefined') return false;
+function isNearBusStopBench(){
+  if(typeof BUS_STOP_POS==='undefined')return false;
 
-    const benchX = BUS_STOP_POS.x - 0.28;
-    const benchZ = BUS_STOP_POS.z + 0.25;
+  const benchX=BUS_STOP_POS.x-.28;
+  const benchZ=BUS_STOP_POS.z+.25;
 
-    return Math.hypot(
-        player.position.x - benchX,
-        player.position.z - benchZ
-    ) < 1.35;
+  return Math.hypot(
+    player.position.x-benchX,
+    player.position.z-benchZ
+  )<1.35;
 }
 if(_trashCans.some(c=>distTo(c.x,c.z)<2.1)){const tc=getTotalItemCount('trash');if(tc>0){unlockBadge('good_pedestrian');for(let b=0;b<tc;b++)addWalletTransaction(.25,'picking up and not littering');removeItemsByType('trash',tc);return;}if(!player.kidneyRemoved&&isHoldingNothing()){Object.assign(player,{kidneyRemoved:true,health:Math.max(1,player.health-30),bleeding:true,bleedCause:'kidney',bleedTotal:8,bleedRemaining:8,damageFlash:1});return;}}
 activateHeldItem();
 }
 const tryJump=()=>{
-  if(player.isSitting || vendingOpen || !player.isGrounded || player.stamina<12) return;
+  if(player.isSitting||vendingOpen||!player.isGrounded||player.stamina<12)return;
 
   player.velocity.y=7.8;
   player.isGrounded=false;
@@ -387,10 +387,11 @@ const tryJump=()=>{
   player.stamina=Math.max(0,player.stamina-12);
   player.staminaRegenDelay=.2;
 };
-window.addEventListener('keydown',e=>{if(e.code==='Escape'&&vendingOpen)return closeVendingModal();if(carEvent.active){if(e.code==='Space'&&!e.repeat)mashQTE();return;}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[e.code]=true;if(e.code.startsWith('Digit')){const d=parseInt(e.code.slice(5),10);selectHotbarSlot(d===0?9:d-1);}if(e.code==='KeyC'&&!e.repeat&&!vendingOpen)player.isCrouching=!player.isCrouching;if(e.code==='Space')tryJump();if(e.code==='KeyE'&&!e.repeat)handleInteract();});
+window.addEventListener('keydown',e=>{if(e.code==='Escape'&&vendingOpen)return closeVendingModal();if(carEvent.active){if(e.code==='Space'&&!e.repeat)mashQTE();return;}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[e.code]=true;if(e.code.startsWith('Digit')){const d=parseInt(e.code.slice(5),10);selectHotbarSlot(d===0?9:d-1);}if(e.code==='KeyC'&&!e.repeat&&!vendingOpen&&!player.isSitting)
+  player.isCrouching=!player.isCrouching;player.isCrouching=!player.isCrouching;if(e.code==='Space')tryJump();if(e.code==='KeyE'&&!e.repeat)handleInteract();});
 window.addEventListener('keyup',e=>keys[e.code]=false);
 let isDragging=false,prevMouse={x:0,y:0};
-canvas.addEventListener('mousedown',e=>{if(!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){isDragging=true;prevMouse={x:e.clientX,y:e.clientY};}});
+canvas.addEventListener('mousedown',e=>{if(!player.isSitting&&!carEvent.active&&!rebirthAnim.active&&!lightningAnim.active&&!player.isDead&&!vendingOpen){isDragging=true;prevMouse={x:e.clientX,y:e.clientY};}});
 window.addEventListener('mouseup',()=>isDragging=false);
 window.addEventListener('mousemove',e=>{if(!isDragging||carEvent.active||rebirthAnim.active||lightningAnim.active||player.isDead||vendingOpen)return;player.yaw-=(e.clientX-prevMouse.x)*.004;player.pitch=THREE.MathUtils.clamp(player.pitch-(e.clientY-prevMouse.y)*.004,-Math.PI/2.1,Math.PI/2.1);prevMouse={x:e.clientX,y:e.clientY};});
 document.querySelectorAll('.t-btn').forEach(btn=>{const code=btn.getAttribute('data-key');btn.addEventListener('touchstart',e=>{e.preventDefault();if(carEvent.active){if(code==='Space')mashQTE();return;}if(rebirthAnim.active||lightningAnim.active||player.isDead)return;keys[code]=true;if(code==='KeyC'&&!vendingOpen)player.isCrouching=!player.isCrouching;if(code==='Space')tryJump();if(code==='KeyE')handleInteract();});btn.addEventListener('touchend',e=>{e.preventDefault();keys[code]=false;});});
