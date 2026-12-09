@@ -11,11 +11,9 @@
     baseUrl: 'https://greatgamesguy67alt.pythonanywhere.com',
     pollMs: 250,
     playerId:
-      sessionStorage.getItem('sandbox3d_mp_pid') ||
-      (() => {
-        const id = 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-        sessionStorage.setItem('sandbox3d_mp_pid', id);
-        return id;
+  'p_' + (crypto.randomUUID
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36)),
       })(),
     username: localStorage.getItem('sandbox3d_mp_name') || 'Player',
     _pollTimer: null,
